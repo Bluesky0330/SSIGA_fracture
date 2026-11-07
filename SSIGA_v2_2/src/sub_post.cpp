@@ -606,6 +606,136 @@ void Calc_on_Gauss_Point(information *info)
 
 	if (fp_pc)
 	    fclose(fp_pc);
+
+	# if 0
+	FILE *fp_energy;
+	fp_energy = tmpfile();
+	if (fp_energy == NULL)
+	{
+		fprintf(stderr, "Error: cannot create temporary energy output file.\n");
+		exit(1);
+	}
+	// 厳密解
+	fprintf(fp_energy, "エネルギーノルムエラー：sqrt(∫(σ_ij - σ_ij_exact)(ε_ij - ε_ij_exact)dΩ) / sqrt(∫σ_ij_exact ε_ij_exact dΩL)\n");
+	fprintf(fp_energy, "Element\tPoint\tX\tY\tExact Energy\tComputed Energy\tDiff Energy\n");
+	double hole_radius = 5.0;
+	double tension = 10.0;
+	double pi = std::acos(-1.0);
+	double num = 0.0;
+	double den = 0.0;
+
+	for (int i = 0; i < info->Total_Element_to_mesh[Total_mesh]; i++)
+	{
+		if (info->Element_patch[i] != 1)
+			continue;
+
+		// 二次元問題かつ平面応力解析かを確認
+		if (info->DIMENSION != 2 || info->c.ANALYSIS_MODE != 0)
+		{
+			printf("Warning: The exact solution is only implemented for 2D plane stress problems.\n");
+			exit(1);
+		}
+
+		for (int j = 0; j < info->gp[i].n(); j++)
+		{
+			double gauss_rtheta_coord[2];
+			double gauss_xy_coord[2];
+
+			double exact_stress[4] = {0.0};
+			double exact_strain[4] = {0.0};
+			double computed_stress[4] = {0.0};
+			double computed_strain[4] = {0.0};
+			
+			double exact_energy_gp = 0.0;
+			double computed_energy_gp = 0.0;
+			double diff_energy_gp = 0.0;
+
+			// 厳密解
+			gauss_xy_coord[0] = info->PhysicalCoordinate_at_GP[(i * gp_stride + j) * info->DIMENSION + 0];
+			gauss_xy_coord[1] = info->PhysicalCoordinate_at_GP[(i * gp_stride + j) * info->DIMENSION + 1];
+			gauss_rtheta_coord[0] = sqrt(gauss_xy_coord[0] * gauss_xy_coord[0] + gauss_xy_coord[1] * gauss_xy_coord[1]);
+			gauss_rtheta_coord[1] = atan2(gauss_xy_coord[1], gauss_xy_coord[0]) + 270.0 * pi / 180.0;
+
+			const double r = gauss_rtheta_coord[0];
+			const double theta = gauss_rtheta_coord[1];
+			const double cos_theta = cos(theta);
+			const double sin_theta = sin(theta);
+			const double cos_2theta = cos(2.0 * theta);
+			const double sin_2theta = sin(2.0 * theta);
+			const double radius_ratio_squared = (hole_radius * hole_radius) / (r * r);
+			const double radius_ratio_fourth = radius_ratio_squared * radius_ratio_squared;
+
+			const double sigma_rr = tension / 2.0 * (1.0 - radius_ratio_squared) + tension / 2.0 * (1.0 - 4.0 * radius_ratio_squared + 3.0 * radius_ratio_fourth) * cos_2theta;
+			const double sigma_thetatheta = tension / 2.0 * (1.0 + radius_ratio_squared) - tension / 2.0 * (1.0 + 3.0 * radius_ratio_fourth) * cos_2theta;
+			const double tau_rtheta = -tension / 2.0 * (1.0 + 2.0 * radius_ratio_squared - 3.0 * radius_ratio_fourth) * sin_2theta;
+
+			const double sigma_xx = sigma_rr * sin_theta * sin_theta + sigma_thetatheta * cos_theta * cos_theta + 2.0 * tau_rtheta * sin_theta * cos_theta;
+			const double sigma_yy = sigma_rr * cos_theta * cos_theta + sigma_thetatheta * sin_theta * sin_theta - 2.0 * tau_rtheta * sin_theta * cos_theta;
+			const double tau_xy = (sigma_thetatheta - sigma_rr) * sin_theta * cos_theta + tau_rtheta * (sin_theta * sin_theta - cos_theta * cos_theta);
+
+			exact_stress[0] = sigma_xx;
+			exact_stress[1] = tau_xy;
+			exact_stress[2] = tau_xy;
+			exact_stress[3] = sigma_yy;
+
+			exact_strain[0] = (exact_stress[0] - nu * exact_stress[3]) / E;
+			exact_strain[1] = (1.0 + nu) / E * exact_stress[1];
+			exact_strain[2] = (1.0 + nu) / E * exact_stress[1];
+			exact_strain[3] = (exact_stress[3] - nu * exact_stress[0]) / E;
+
+			exact_energy_gp = exact_stress[0] * exact_strain[0] + exact_stress[1] * exact_strain[1] + exact_stress[2] * exact_strain[2] + exact_stress[3] * exact_strain[3];
+
+			// 解析解
+			computed_stress[0] = info->Stress_at_GP[(i * gp_stride + j) * N_STRESS + 0];
+			computed_stress[1] = info->Stress_at_GP[(i * gp_stride + j) * N_STRESS + 2];
+			computed_stress[2] = info->Stress_at_GP[(i * gp_stride + j) * N_STRESS + 2];
+			computed_stress[3] = info->Stress_at_GP[(i * gp_stride + j) * N_STRESS + 1];
+
+			computed_strain[0] = info->Strain_at_GP[(i * gp_stride + j) * N_STRAIN + 0];
+			computed_strain[1] = 0.5 * info->Strain_at_GP[(i * gp_stride + j) * N_STRAIN + 2];
+			computed_strain[2] = 0.5 * info->Strain_at_GP[(i * gp_stride + j) * N_STRAIN + 2];
+			computed_strain[3] = info->Strain_at_GP[(i * gp_stride + j) * N_STRAIN + 1];
+
+			computed_energy_gp = computed_stress[0] * computed_strain[0] + computed_stress[1] * computed_strain[1] + computed_stress[2] * computed_strain[2] + computed_stress[3] * computed_strain[3];
+			diff_energy_gp = (computed_stress[0] - exact_stress[0]) * (computed_strain[0] - exact_strain[0]) + (computed_stress[1] - exact_stress[1]) * (computed_strain[1] - exact_strain[1]) + (computed_stress[2] - exact_stress[2]) * (computed_strain[2] - exact_strain[2]) + (computed_stress[3] - exact_stress[3]) * (computed_strain[3] - exact_strain[3]);
+
+			// エネルギーの積分
+			vector<double> b(info->DIMENSION * MAX_NO_CP_ON_ELEMENT, 0.0);
+			const double J = Make_B_component_for_SSIGA(i, &info->gp[i].para()[j * info->DIMENSION], b.data(), info);
+			const double w = info->gp[i].w()[j] * J;
+        	num += w * diff_energy_gp;
+        	den += w * exact_energy_gp;
+
+			// output file
+			fprintf(fp_energy, "%d\t%d\t%.15e\t%.15e\t%.15e\t%.15e\t%.15e\n", i, j, gauss_xy_coord[0], gauss_xy_coord[1], exact_energy_gp, computed_energy_gp, diff_energy_gp);
+		}
+	}
+	
+	// エネルギーノルム誤差をファイルの冒頭に出力するため、一時ファイルから確定ファイルへ移す
+	if (den <= 0.0)
+	{
+		fprintf(stderr, "Error: exact energy integral is not positive.\n");
+		fclose(fp_energy);
+		exit(1);
+	}
+	const double rel_err = sqrt(num / den);
+	FILE *fp_energy_output = fopen("_Energy.dat", "w");
+	if (fp_energy_output == NULL)
+	{
+		fprintf(stderr, "Error: cannot open _Energy.dat for writing.\n");
+		fclose(fp_energy);
+		exit(1);
+	}
+	fprintf(fp_energy_output, "relative energy norm error: %.15e\n", rel_err);
+
+	rewind(fp_energy);
+	int energy_char;
+	while ((energy_char = fgetc(fp_energy)) != EOF)
+		fputc(energy_char, fp_energy_output);
+
+	fclose(fp_energy_output);
+	fclose(fp_energy);
+	# endif
 }
 
 

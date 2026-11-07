@@ -268,19 +268,9 @@ void J_point_info::init(J_info &J, information *info)
 	Q.clear();
 	Q.resize(size, vector<vector<double>>(info->DIMENSION, vector<double>(info->DIMENSION, 0.0)));
 
-	// size for free surface
-	coord_fs.clear();
-	normal_fs.clear();
-	J_val_fs.clear();
-	J_integral_area_fs.clear();
-	delta_arc_length_fs.clear();
-	delta_arc_length_at_half_para_fs.clear();
-	coord_fs.resize(2, vector<double>(info->DIMENSION, 0.0));
-	normal_fs.resize(2, vector<double>(info->DIMENSION, 0.0));
-	J_val_fs.resize(2, 0.0);
-	J_integral_area_fs.resize(2, 0.0);
-	delta_arc_length_fs.resize(2, 0.0);
-	delta_arc_length_at_half_para_fs.resize(2, 0.0);
+	e_on_curve.clear();
+	e_on_curve.resize(J.e_list.size());
+	sub_n = J.sub_n;
 }
 
 
@@ -336,7 +326,7 @@ void sub_ele_J::init(information *info)
 		opp_para_tilde.resize(gp_num * info->DIMENSION, 0.0);
 		for (int i = 0; i < gp_num; i++)
 		{
-			overlay[i] = true;　// SS-IGAでは全てオーバーラップする前提
+			overlay[i] = true; // SS-IGAでは全てオーバーラップする前提
 			double *opp_para_tilde_ptr = opp_para_tilde.data() + i * info->DIMENSION;
 			int e_glo = trans_local_para_to_global_para(e, para_tilde.data() + i * info->DIMENSION, opp_para_tilde_ptr, info);
 			overlay_ele[i] = e_glo;

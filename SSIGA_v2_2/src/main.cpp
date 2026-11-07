@@ -240,12 +240,16 @@ int main(int argc, char **argv)
 		Allocation(4, &info);
 		Make_D_Matrix(&info);
 
+		Allocation(8, &info);
 		Allocation(7, &info);
 		Substitute_Displacement(&info);
 	}
 	
 	if (info.c.FRACTURE_MODE == 1)
 	{
+		info.ecn.resize(info.Total_Element_to_mesh[Total_mesh]);
+		elementConnectivity(&info, info.ecn);
+
 		printf("start Fracture analysis\n\n");
 		Fracture_analysis(&info);
 	}

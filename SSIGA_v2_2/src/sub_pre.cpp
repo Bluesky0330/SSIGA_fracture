@@ -136,8 +136,6 @@ void Allocation(const int num, information *info)
 		info->c.CALCLATE_DISPLACEMENT         = any_cast<int>(info->c.data_vec[10]);
 		info->c.INTEGRAL_DOMAIN_TYPE          = any_cast<int>(info->c.data_vec[11]);
 		info->c.CRACK_TYPE                    = any_cast<int>(info->c.data_vec[12]);
-		info->c.OUTPUT_FREE_SURFACE           = any_cast<int>(info->c.data_vec[13]);
-		info->c.CRACK_LOAD                    = any_cast<int>(info->c.data_vec[14]);
 
 		info->Total_Knot_to_mesh = (int *)calloc((Total_mesh + 1), sizeof(int));
 		info->Total_Patch_on_mesh = (int *)malloc(sizeof(int) * (Total_mesh));			  // 各メッシュ上のパッチ数
@@ -2430,690 +2428,26 @@ void setDistLoad_infinite_plate_with_hole(int mesh_n, int iPatch, int iCoord, do
 	bool debug_flag = false;
 
     // 厳密解の応力テンソルを与える
-	# if 0 // 円形のグローバル
-	double exact_stress[20][3] = {{0.0}}; // [5要素×4積分点][σxx, σyy, τxy]
-	// double exact_stress[40][3] = {{0.0}}; // [10要素×4積分点][σxx, σyy, τxy]
-	// double exact_stress[120][3] = {{0.0}}; // [30要素×4積分点][σrr, σθθ, τrθ]
-	#endif
-	# if 1 // 矩形のグローバル
-	double exact_stress[32][3] = {{0.0}}; // [8要素×4積分点][σxx, σyy, τxy]
-	#endif
 
 	if (type_load == 0 || type_load == 1)
 	{
 		printf("Error, incorrect input data at distributed load.\nChange the type of the distributed load.\n");
 		exit(1);
 	}
-	else if(type_load == 2)
-	{
-		// 円形のグローバル
-		// global = 5x5, gauss point = 4x4
-		#if 0
-		exact_stress[0][0] = 0.0166093448 ;
-		exact_stress[1][0] = 0.0157548537 ;
-		exact_stress[2][0] = 0.0129671202 ;
-		exact_stress[3][0] = 0.0096950191 ;
-		exact_stress[4][0] = 0.0076394868 ;
-		exact_stress[5][0] = 0.0034186277 ;
-		exact_stress[6][0] = -0.0022096693 ;
-		exact_stress[7][0] = -0.0060556346 ;
-		exact_stress[8][0] = -0.0077790783 ;
-		exact_stress[9][0] = -0.0101879496 ;
-		exact_stress[10][0] = -0.0114367502 ;
-		exact_stress[11][0] = -0.0109016943 ;
-		exact_stress[12][0] = -0.0057062226 ;
-		exact_stress[13][0] = -0.0028767654 ;
-		exact_stress[14][0] = -0.0010709992 ;
-		exact_stress[15][0] = -0.0002331103 ;
-		exact_stress[16][0] = 0.0000349186 ;
-		exact_stress[17][0] = 0.0003017349 ;
-		exact_stress[18][0] = 0.0004373820 ;
-		exact_stress[19][0] = 0.0004108731 ;
-
-		exact_stress[0][1] = 10.0055955999 ;
-		exact_stress[1][1] = 10.0060665472 ;
-		exact_stress[2][1] = 10.0075591477 ;
-		exact_stress[3][1] = 10.0092126547 ;
-		exact_stress[4][1] = 10.0101864751 ;
-		exact_stress[5][1] = 10.0119855386 ;
-		exact_stress[6][1] = 10.0137614676 ;
-		exact_stress[7][1] = 10.0142213289 ;
-		exact_stress[8][1] = 10.0140243103 ;
-		exact_stress[9][1] = 10.0126855508 ;
-		exact_stress[10][1] = 10.0089391490 ;
-		exact_stress[11][1] = 10.0046564622 ;
-		exact_stress[12][1] = 10.0011130196 ;
-		exact_stress[13][1] = 9.9987181180 ;
-		exact_stress[14][1] = 9.9972199576 ;
-		exact_stress[15][1] = 9.9969589541 ;
-		exact_stress[16][1] = 9.9973061898 ;
-		exact_stress[17][1] = 9.9974175687 ;
-		exact_stress[18][1] = 9.9975986919 ;
-		exact_stress[19][1] = 9.9979375195 ;
-
-		exact_stress[0][2] = 0.0006549511 ;
-		exact_stress[1][2] = 0.0030685554 ;
-		exact_stress[2][2] = 0.0057230676 ;
-		exact_stress[3][2] = 0.0069988626 ;
-		exact_stress[4][2] = 0.0073088956 ;
-		exact_stress[5][2] = 0.0070799538 ;
-		exact_stress[6][2] = 0.0051059581 ;
-		exact_stress[7][2] = 0.0024148781 ;
-		exact_stress[8][2] = 0.0006518915 ;
-		exact_stress[9][2] = -0.0030427153 ;
-		exact_stress[10][2] = -0.0079979952 ;
-		exact_stress[11][2] = -0.0113151958 ;
-		exact_stress[12][2] = -0.0071742389 ;
-		exact_stress[13][2] = -0.0052590110 ;
-		exact_stress[14][2] = -0.0037755617 ;
-		exact_stress[15][2] = -0.0025636774 ;
-		exact_stress[16][2] = -0.0018071789 ;
-		exact_stress[17][2] = -0.0011102279 ;
-		exact_stress[18][2] = -0.0004658061 ;
-		exact_stress[19][2] = -0.0000813989 ;
-		#endif
-
-		// global = 10x10, gauss point = 4x4
-		#if 0
-		exact_stress[0][0] = 0.0166384829 ;
-		exact_stress[1][0] = 0.0164270749 ;
-		exact_stress[2][0] = 0.0157274688 ;
-		exact_stress[3][0] = 0.0148663341 ;
-		exact_stress[4][0] = 0.0142949363 ;
-		exact_stress[5][0] = 0.0130209021 ;
-		exact_stress[6][0] = 0.0109939957 ;
-		exact_stress[7][0] = 0.0091983715 ;
-		exact_stress[8][0] = 0.0081697897 ;
-		exact_stress[9][0] = 0.0061330030 ;
-		exact_stress[10][0] = 0.0033352552 ;
-		exact_stress[11][0] = 0.0011501126 ;
-		exact_stress[12][0] = -0.0000074703 ;
-		exact_stress[13][0] = -0.0021302972 ;
-		exact_stress[14][0] = -0.0047244173 ;
-		exact_stress[15][0] = -0.0065114804 ;
-		exact_stress[16][0] = -0.0073739914 ;
-		exact_stress[17][0] = -0.0087970064 ;
-		exact_stress[18][0] = -0.0102223050 ;
-		exact_stress[19][0] = -0.0109530433 ;
-		exact_stress[20][0] = -0.0112086589 ;
-		exact_stress[21][0] = -0.0114346453 ;
-		exact_stress[22][0] = -0.0112411614 ;
-		exact_stress[23][0] = -0.0107397622 ;
-		exact_stress[24][0] = -0.0103575021 ;
-		exact_stress[25][0] = -0.0094465781 ;
-		exact_stress[26][0] = -0.0079369442 ;
-		exact_stress[27][0] = -0.0065926205 ;
-		exact_stress[28][0] = -0.0058291060 ;
-		exact_stress[29][0] = -0.0043412813 ;
-		exact_stress[30][0] = -0.0023648225 ;
-		exact_stress[31][0] = -0.0008854063 ;
-		exact_stress[32][0] = -0.0001272875 ;
-		exact_stress[33][0] = 0.0012118611 ;
-		exact_stress[34][0] = 0.0027449351 ;
-		exact_stress[35][0] = 0.0037189910 ;
-		exact_stress[36][0] = 0.0041582657 ;
-		exact_stress[37][0] = 0.0048229638 ;
-		exact_stress[38][0] = 0.0053652613 ;
-		exact_stress[39][0] = 0.0055295230 ;
-
-		exact_stress[0][1] = 10.0055794369 ;
-		exact_stress[1][1] = 10.0056965524 ;
-		exact_stress[2][1] = 10.0060815412 ;
-		exact_stress[3][1] = 10.0065498027 ;
-		exact_stress[4][1] = 10.0068569543 ;
-		exact_stress[5][1] = 10.0075310320 ;
-		exact_stress[6][1] = 10.0085702734 ;
-		exact_stress[7][1] = 10.0094529466 ;
-		exact_stress[8][1] = 10.0099406022 ;
-		exact_stress[9][1] = 10.0108626479 ;
-		exact_stress[10][1] = 10.0120178178 ;
-		exact_stress[11][1] = 10.0128083247 ;
-		exact_stress[12][1] = 10.0131777706 ;
-		exact_stress[13][1] = 10.0137435913 ;
-		exact_stress[14][1] = 10.0141687390 ;
-		exact_stress[15][1] = 10.0142035238 ;
-		exact_stress[16][1] = 10.0141055330 ;
-		exact_stress[17][1] = 10.0136853164 ;
-		exact_stress[18][1] = 10.0126469855 ;
-		exact_stress[19][1] = 10.0114642745 ;
-		exact_stress[20][1] = 10.0106974277 ;
-		exact_stress[21][1] = 10.0090099647 ;
-		exact_stress[22][1] = 10.0063528515 ;
-		exact_stress[23][1] = 10.0040082206 ;
-		exact_stress[24][1] = 10.0026654587 ;
-		exact_stress[25][1] = 10.0000022565 ;
-		exact_stress[26][1] = 9.9963236501 ;
-		exact_stress[27][1] = 9.9934223202 ;
-		exact_stress[28][1] = 9.9918706687 ;
-		exact_stress[29][1] = 9.9889882083 ;
-		exact_stress[30][1] = 9.9853691716 ;
-		exact_stress[31][1] = 9.9827750144 ;
-		exact_stress[32][1] = 9.9814759695 ;
-		exact_stress[33][1] = 9.9792238698 ;
-		exact_stress[34][1] = 9.9767031308 ;
-		exact_stress[35][1] = 9.9751291184 ;
-		exact_stress[36][1] = 9.9744255974 ;
-		exact_stress[37][1] = 9.9733680262 ;
-		exact_stress[38][1] = 9.9725111114 ;
-		exact_stress[39][1] = 9.9722525572 ;
-
-		exact_stress[0][2] = 0.0003271347 ;
-		exact_stress[1][2] = 0.0015555023 ;
-		exact_stress[2][2] = 0.0031128117 ;
-		exact_stress[3][2] = 0.0042235523 ;
-		exact_stress[4][2] = 0.0047711908 ;
-		exact_stress[5][2] = 0.0056910476 ;
-		exact_stress[6][2] = 0.0066281195 ;
-		exact_stress[7][2] = 0.0071026664 ;
-		exact_stress[8][2] = 0.0072581171 ;
-		exact_stress[9][2] = 0.0073521770 ;
-		exact_stress[10][2] = 0.0070647288 ;
-		exact_stress[11][2] = 0.0065202532 ;
-		exact_stress[12][2] = 0.0061156173 ;
-		exact_stress[13][2] = 0.0051481991 ;
-		exact_stress[14][2] = 0.0035058470 ;
-		exact_stress[15][2] = 0.0019923872 ;
-		exact_stress[16][2] = 0.0011100416 ;
-		exact_stress[17][2] = -0.0006588496 ;
-		exact_stress[18][2] = -0.0031161995 ;
-		exact_stress[19][2] = -0.0050438411 ;
-		exact_stress[20][2] = -0.0060643293 ;
-		exact_stress[21][2] = -0.0079285740 ;
-		exact_stress[22][2] = -0.0101801032 ;
-		exact_stress[23][2] = -0.0116991103 ;
-		exact_stress[24][2] = -0.0124166333 ;
-		exact_stress[25][2] = -0.0135635797 ;
-		exact_stress[26][2] = -0.0146212999 ;
-		exact_stress[27][2] = -0.0150650636 ;
-		exact_stress[28][2] = -0.0151659051 ;
-		exact_stress[29][2] = -0.0150976347 ;
-		exact_stress[30][2] = -0.0145106512 ;
-		exact_stress[31][2] = -0.0136970779 ;
-		exact_stress[32][2] = -0.0131432685 ;
-		exact_stress[33][2] = -0.0118975250 ;
-		exact_stress[34][2] = -0.0099173097 ;
-		exact_stress[35][2] = -0.0081779739 ;
-		exact_stress[36][2] = -0.0071890304 ;
-		exact_stress[37][2] = -0.0052455471 ;
-		exact_stress[38][2] = -0.0026010017 ;
-		exact_stress[39][2] = -0.0005457667 ;
-		#endif
-
-		// global = 30x30, gauss point = 4x4
-		#if 0
-		exact_stress[0][0] = 0.0166470770 ;
-		exact_stress[1][0] = 0.0166238344 ;
-		exact_stress[2][0] = 0.0165473688 ;
-		exact_stress[3][0] = 0.0164529905 ;
-		exact_stress[4][0] = 0.0163899213 ;
-		exact_stress[5][0] = 0.0162474911 ;
-		exact_stress[6][0] = 0.0160142940 ;
-		exact_stress[7][0] = 0.0157992489 ;
-		exact_stress[8][0] = 0.0156718094 ;
-		exact_stress[9][0] = 0.0154086815 ;
-		exact_stress[10][0] = 0.0150186796 ;
-		exact_stress[11][0] = 0.0146844141 ;
-		exact_stress[12][0] = 0.0144939214 ;
-		exact_stress[13][0] = 0.0141136114 ;
-		exact_stress[14][0] = 0.0135734774 ;
-		exact_stress[15][0] = 0.0131267318 ;
-		exact_stress[16][0] = 0.0128773602 ;
-		exact_stress[17][0] = 0.0123888016 ;
-		exact_stress[18][0] = 0.0117123572 ;
-		exact_stress[19][0] = 0.0111653846 ;
-		exact_stress[20][0] = 0.0108642496 ;
-		exact_stress[21][0] = 0.0102818860 ;
-		exact_stress[22][0] = 0.0094900898 ;
-		exact_stress[23][0] = 0.0088605417 ;
-		exact_stress[24][0] = 0.0085176005 ;
-		exact_stress[25][0] = 0.0078611243 ;
-		exact_stress[26][0] = 0.0069815823 ;
-		exact_stress[27][0] = 0.0062920176 ;
-		exact_stress[28][0] = 0.0059197657 ;
-		exact_stress[29][0] = 0.0052134718 ;
-		exact_stress[30][0] = 0.0042794418 ;
-		exact_stress[31][0] = 0.0035564480 ;
-		exact_stress[32][0] = 0.0031694107 ;
-		exact_stress[33][0] = 0.0024411667 ;
-		exact_stress[34][0] = 0.0014900726 ;
-		exact_stress[35][0] = 0.0007630219 ;
-		exact_stress[36][0] = 0.0003770554 ;
-		exact_stress[37][0] = -0.0003430725 ;
-		exact_stress[38][0] = -0.0012715522 ;
-		exact_stress[39][0] = -0.0019720504 ;
-		exact_stress[40][0] = -0.0023406099 ;
-		exact_stress[41][0] = -0.0030220003 ;
-		exact_stress[42][0] = -0.0038881536 ;
-		exact_stress[43][0] = -0.0045320044 ;
-		exact_stress[44][0] = -0.0048672887 ;
-		exact_stress[45][0] = -0.0054805637 ;
-		exact_stress[46][0] = -0.0062470196 ;
-		exact_stress[47][0] = -0.0068064704 ;
-		exact_stress[48][0] = -0.0070940520 ;
-		exact_stress[49][0] = -0.0076128946 ;
-		exact_stress[50][0] = -0.0082469621 ;
-		exact_stress[51][0] = -0.0086983584 ;
-		exact_stress[52][0] = -0.0089261693 ;
-		exact_stress[53][0] = -0.0093290072 ;
-		exact_stress[54][0] = -0.0098047816 ;
-		exact_stress[55][0] = -0.0101300984 ;
-		exact_stress[56][0] = -0.0102892129 ;
-		exact_stress[57][0] = -0.0105606215 ;
-		exact_stress[58][0] = -0.0108606692 ;
-		exact_stress[59][0] = -0.0110486814 ;
-		exact_stress[60][0] = -0.0111338941 ;
-		exact_stress[61][0] = -0.0112655888 ;
-		exact_stress[62][0] = -0.0113820566 ;
-		exact_stress[63][0] = -0.0114290387 ;
-		exact_stress[64][0] = -0.0114391825 ;
-		exact_stress[65][0] = -0.0114305109 ;
-		exact_stress[66][0] = -0.0113655557 ;
-		exact_stress[67][0] = -0.0112754478 ;
-		exact_stress[68][0] = -0.0112134234 ;
-		exact_stress[69][0] = -0.0110713102 ;
-		exact_stress[70][0] = -0.0108368130 ;
-		exact_stress[71][0] = -0.0106208378 ;
-		exact_stress[72][0] = -0.0104933531 ;
-		exact_stress[73][0] = -0.0102317073 ;
-		exact_stress[74][0] = -0.0098483011 ;
-		exact_stress[75][0] = -0.0095240740 ;
-		exact_stress[76][0] = -0.0093411209 ;
-		exact_stress[77][0] = -0.0089797648 ;
-		exact_stress[78][0] = -0.0084752748 ;
-		exact_stress[79][0] = -0.0080654937 ;
-		exact_stress[80][0] = -0.0078396119 ;
-		exact_stress[81][0] = -0.0074028363 ;
-		exact_stress[82][0] = -0.0068102817 ;
-		exact_stress[83][0] = -0.0063411207 ;
-		exact_stress[84][0] = -0.0060865194 ;
-		exact_stress[85][0] = -0.0056013995 ;
-		exact_stress[86][0] = -0.0049567401 ;
-		exact_stress[87][0] = -0.0044560932 ;
-		exact_stress[88][0] = -0.0041877088 ;
-		exact_stress[89][0] = -0.0036823299 ;
-		exact_stress[90][0] = -0.0030221550 ;
-		exact_stress[91][0] = -0.0025178794 ;
-		exact_stress[92][0] = -0.0022504480 ;
-		exact_stress[93][0] = -0.0017521879 ;
-		exact_stress[94][0] = -0.0011115321 ;
-		exact_stress[95][0] = -0.0006298282 ;
-		exact_stress[96][0] = -0.0003770448 ;
-		exact_stress[97][0] = 0.0000889579 ;
-		exact_stress[98][0] = 0.0006785129 ;
-		exact_stress[99][0] = 0.0011144717 ;
-		exact_stress[100][0] = 0.0013406515 ;
-		exact_stress[101][0] = 0.0017527439 ;
-		exact_stress[102][0] = 0.0022645659 ;
-		exact_stress[103][0] = 0.0026356757 ;
-		exact_stress[104][0] = 0.0028255535 ;
-		exact_stress[105][0] = 0.0031664669 ;
-		exact_stress[106][0] = 0.0035798995 ;
-		exact_stress[107][0] = 0.0038718003 ;
-		exact_stress[108][0] = 0.0040182536 ;
-		exact_stress[109][0] = 0.0042756275 ;
-		exact_stress[110][0] = 0.0045765282 ;
-		exact_stress[111][0] = 0.0047799061 ;
-		exact_stress[112][0] = 0.0048785113 ;
-		exact_stress[113][0] = 0.0050450533 ;
-		exact_stress[114][0] = 0.0052258672 ;
-		exact_stress[115][0] = 0.0053364118 ;
-		exact_stress[116][0] = 0.0053853878 ;
-		exact_stress[117][0] = 0.0054587065 ;
-		exact_stress[118][0] = 0.0055181355 ;
-		exact_stress[119][0] = 0.0055362043 ;
-
-		exact_stress[0][1] = 10.0055746684 ;
-		exact_stress[1][1] = 10.0055875634 ;
-		exact_stress[2][1] = 10.0056299559 ;
-		exact_stress[3][1] = 10.0056822149 ;
-		exact_stress[4][1] = 10.0057170978 ;
-		exact_stress[5][1] = 10.0057957566 ;
-		exact_stress[6][1] = 10.0059241874 ;
-		exact_stress[7][1] = 10.0060422262 ;
-		exact_stress[8][1] = 10.0061119972 ;
-		exact_stress[9][1] = 10.0062556251 ;
-		exact_stress[10][1] = 10.0064674245 ;
-		exact_stress[11][1] = 10.0066479070 ;
-		exact_stress[12][1] = 10.0067503208 ;
-		exact_stress[13][1] = 10.0069538125 ;
-		exact_stress[14][1] = 10.0072405437 ;
-		exact_stress[15][1] = 10.0074756248 ;
-		exact_stress[16][1] = 10.0076060088 ;
-		exact_stress[17][1] = 10.0078596697 ;
-		exact_stress[18][1] = 10.0082068693 ;
-		exact_stress[19][1] = 10.0084840815 ;
-		exact_stress[20][1] = 10.0086353063 ;
-		exact_stress[21][1] = 10.0089248602 ;
-		exact_stress[22][1] = 10.0093121741 ;
-		exact_stress[23][1] = 10.0096146314 ;
-		exact_stress[24][1] = 10.0097772569 ;
-		exact_stress[25][1] = 10.0100841885 ;
-		exact_stress[26][1] = 10.0104859580 ;
-		exact_stress[27][1] = 10.0107929137 ;
-		exact_stress[28][1] = 10.0109555245 ;
-		exact_stress[29][1] = 10.0112577817 ;
-		exact_stress[30][1] = 10.0116441016 ;
-		exact_stress[31][1] = 10.0119318657 ;
-		exact_stress[32][1] = 10.0120815972 ;
-		exact_stress[33][1] = 10.0123546469 ;
-		exact_stress[34][1] = 10.0126928716 ;
-		exact_stress[35][1] = 10.0129360606 ;
-		exact_stress[36][1] = 10.0130592967 ;
-		exact_stress[37][1] = 10.0132774908 ;
-		exact_stress[38][1] = 10.0135341205 ;
-		exact_stress[39][1] = 10.0137071733 ;
-		exact_stress[40][1] = 10.0137903776 ;
-		exact_stress[41][1] = 10.0139285493 ;
-		exact_stress[42][1] = 10.0140713759 ;
-		exact_stress[43][1] = 10.0141502374 ;
-		exact_stress[44][1] = 10.0141808594 ;
-		exact_stress[45][1] = 10.0142160384 ;
-		exact_stress[46][1] = 10.0142163950 ;
-		exact_stress[47][1] = 10.0141802359 ;
-		exact_stress[48][1] = 10.0141476235 ;
-		exact_stress[49][1] = 10.0140607313 ;
-		exact_stress[50][1] = 10.0138956582 ;
-		exact_stress[51][1] = 10.0137284884 ;
-		exact_stress[52][1] = 10.0136247264 ;
-		exact_stress[53][1] = 10.0134021042 ;
-		exact_stress[54][1] = 10.0130562402 ;
-		exact_stress[55][1] = 10.0127482667 ;
-		exact_stress[56][1] = 10.0125688645 ;
-		exact_stress[57][1] = 10.0122034916 ;
-		exact_stress[58][1] = 10.0116705083 ;
-		exact_stress[59][1] = 10.0112191068 ;
-		exact_stress[60][1] = 10.0109634687 ;
-		exact_stress[61][1] = 10.0104557497 ;
-		exact_stress[62][1] = 10.0097391864 ;
-		exact_stress[63][1] = 10.0091493871 ;
-		exact_stress[64][1] = 10.0088210143 ;
-		exact_stress[65][1] = 10.0081790524 ;
-		exact_stress[66][1] = 10.0072924587 ;
-		exact_stress[67][1] = 10.0065768907 ;
-		exact_stress[68][1] = 10.0061832934 ;
-		exact_stress[69][1] = 10.0054226141 ;
-		exact_stress[70][1] = 10.0043889763 ;
-		exact_stress[71][1] = 10.0035672663 ;
-		exact_stress[72][1] = 10.0031195877 ;
-		exact_stress[73][1] = 10.0022623319 ;
-		exact_stress[74][1] = 10.0011128263 ;
-		exact_stress[75][1] = 10.0002105033 ;
-		exact_stress[76][1] = 9.9997228880 ;
-		exact_stress[77][1] = 9.9987965425 ;
-		exact_stress[78][1] = 9.9975687258 ;
-		exact_stress[79][1] = 9.9966157261 ;
-		exact_stress[80][1] = 9.9961044890 ;
-		exact_stress[81][1] = 9.9951402681 ;
-		exact_stress[82][1] = 9.9938758634 ;
-		exact_stress[83][1] = 9.9929047686 ;
-		exact_stress[84][1] = 9.9923874369 ;
-		exact_stress[85][1] = 9.9914184552 ;
-		exact_stress[86][1] = 9.9901609264 ;
-		exact_stress[87][1] = 9.9892050854 ;
-		exact_stress[88][1] = 9.9886993951 ;
-		exact_stress[89][1] = 9.9877587865 ;
-		exact_stress[90][1] = 9.9865509014 ;
-		exact_stress[91][1] = 9.9856425891 ;
-		exact_stress[92][1] = 9.9851655167 ;
-		exact_stress[93][1] = 9.9842846475 ;
-		exact_stress[94][1] = 9.9831662193 ;
-		exact_stress[95][1] = 9.9823349707 ;
-		exact_stress[96][1] = 9.9819018717 ;
-		exact_stress[97][1] = 9.9811087782 ;
-		exact_stress[98][1] = 9.9801147408 ;
-		exact_stress[99][1] = 9.9793859724 ;
-		exact_stress[100][1] = 9.9790098824 ;
-		exact_stress[101][1] = 9.9783280296 ;
-		exact_stress[102][1] = 9.9774869628 ;
-		exact_stress[103][1] = 9.9768809554 ;
-		exact_stress[104][1] = 9.9765720898 ;
-		exact_stress[105][1] = 9.9760195120 ;
-		exact_stress[106][1] = 9.9753526766 ;
-		exact_stress[107][1] = 9.9748839575 ;
-		exact_stress[108][1] = 9.9746494253 ;
-		exact_stress[109][1] = 9.9742382684 ;
-		exact_stress[110][1] = 9.9737591652 ;
-		exact_stress[111][1] = 9.9734362873 ;
-		exact_stress[112][1] = 9.9732800136 ;
-		exact_stress[113][1] = 9.9730164653 ;
-		exact_stress[114][1] = 9.9727308850 ;
-		exact_stress[115][1] = 9.9725565692 ;
-		exact_stress[116][1] = 9.9724794068 ;
-		exact_stress[117][1] = 9.9723639689 ;
-		exact_stress[118][1] = 9.9722704668 ;
-		exact_stress[119][1] = 9.9722420503 ;
-
-		exact_stress[0][2] = 0.0001089290 ;
-		exact_stress[1][2] = 0.0005186479 ;
-		exact_stress[2][2] = 0.0010537164 ;
-		exact_stress[3][2] = 0.0014625316 ;
-		exact_stress[4][2] = 0.0016794164 ;
-		exact_stress[5][2] = 0.0020836834 ;
-		exact_stress[6][2] = 0.0026038293 ;
-		exact_stress[7][2] = 0.0029951032 ;
-		exact_stress[8][2] = 0.0032004468 ;
-		exact_stress[9][2] = 0.0035789013 ;
-		exact_stress[10][2] = 0.0040571564 ;
-		exact_stress[11][2] = 0.0044099969 ;
-		exact_stress[12][2] = 0.0045926146 ;
-		exact_stress[13][2] = 0.0049242210 ;
-		exact_stress[14][2] = 0.0053331573 ;
-		exact_stress[15][2] = 0.0056266581 ;
-		exact_stress[16][2] = 0.0057754816 ;
-		exact_stress[17][2] = 0.0060396629 ;
-		exact_stress[18][2] = 0.0063529335 ;
-		exact_stress[19][2] = 0.0065673968 ;
-		exact_stress[20][2] = 0.0066721395 ;
-		exact_stress[21][2] = 0.0068500455 ;
-		exact_stress[22][2] = 0.0070440732 ;
-		exact_stress[23][2] = 0.0071623223 ;
-		exact_stress[24][2] = 0.0072141822 ;
-		exact_stress[25][2] = 0.0072900125 ;
-		exact_stress[26][2] = 0.0073457125 ;
-		exact_stress[27][2] = 0.0073544001 ;
-		exact_stress[28][2] = 0.0073467497 ;
-		exact_stress[29][2] = 0.0073090310 ;
-		exact_stress[30][2] = 0.0072134295 ;
-		exact_stress[31][2] = 0.0071042329 ;
-		exact_stress[32][2] = 0.0070332377 ;
-		exact_stress[33][2] = 0.0068759413 ;
-		exact_stress[34][2] = 0.0066235429 ;
-		exact_stress[35][2] = 0.0063941317 ;
-		exact_stress[36][2] = 0.0062592337 ;
-		exact_stress[37][2] = 0.0059826211 ;
-		exact_stress[38][2] = 0.0055763774 ;
-		exact_stress[39][2] = 0.0052310443 ;
-		exact_stress[40][2] = 0.0050352572 ;
-		exact_stress[41][2] = 0.0046463504 ;
-		exact_stress[42][2] = 0.0040981050 ;
-		exact_stress[43][2] = 0.0036479719 ;
-		exact_stress[44][2] = 0.0033979405 ;
-		exact_stress[45][2] = 0.0029105400 ;
-		exact_stress[46][2] = 0.0022408608 ;
-		exact_stress[47][2] = 0.0017036021 ;
-		exact_stress[48][2] = 0.0014094027 ;
-		exact_stress[49][2] = 0.0008436114 ;
-		exact_stress[50][2] = 0.0000809760 ;
-		exact_stress[51][2] = -0.0005199539 ;
-		exact_stress[52][2] = -0.0008452773 ;
-		exact_stress[53][2] = -0.0014640177 ;
-		exact_stress[54][2] = -0.0022846610 ;
-		exact_stress[55][2] = -0.0029212624 ;
-		exact_stress[56][2] = -0.0032624007 ;
-		exact_stress[57][2] = -0.0039047089 ;
-		exact_stress[58][2] = -0.0047439129 ;
-		exact_stress[59][2] = -0.0053852558 ;
-		exact_stress[60][2] = -0.0057255286 ;
-		exact_stress[61][2] = -0.0063598176 ;
-		exact_stress[62][2] = -0.0071759966 ;
-		exact_stress[63][2] = -0.0077900917 ;
-		exact_stress[64][2] = -0.0081124627 ;
-		exact_stress[65][2] = -0.0087068719 ;
-		exact_stress[66][2] = -0.0094588601 ;
-		exact_stress[67][2] = -0.0100146343 ;
-		exact_stress[68][2] = -0.0103027647 ;
-		exact_stress[69][2] = -0.0108271310 ;
-		exact_stress[70][2] = -0.0114767267 ;
-		exact_stress[71][2] = -0.0119459378 ;
-		exact_stress[72][2] = -0.0121851901 ;
-		exact_stress[73][2] = -0.0126128931 ;
-		exact_stress[74][2] = -0.0131271764 ;
-		exact_stress[75][2] = -0.0134861088 ;
-		exact_stress[76][2] = -0.0136644178 ;
-		exact_stress[77][2] = -0.0139739485 ;
-		exact_stress[78][2] = -0.0143271865 ;
-		exact_stress[79][2] = -0.0145579929 ;
-		exact_stress[80][2] = -0.0146665365 ;
-		exact_stress[81][2] = -0.0148426682 ;
-		exact_stress[82][2] = -0.0150176638 ;
-		exact_stress[83][2] = -0.0151092563 ;
-		exact_stress[84][2] = -0.0151428787 ;
-		exact_stress[85][2] = -0.0151773615 ;
-		exact_stress[86][2] = -0.0151661623 ;
-		exact_stress[87][2] = -0.0151146039 ;
-		exact_stress[88][2] = -0.0150719694 ;
-		exact_stress[89][2] = -0.0149637186 ;
-		exact_stress[90][2] = -0.0147676664 ;
-		exact_stress[91][2] = -0.0145760606 ;
-		exact_stress[92][2] = -0.0144595440 ;
-		exact_stress[93][2] = -0.0142143403 ;
-		exact_stress[94][2] = -0.0138435022 ;
-		exact_stress[95][2] = -0.0135214270 ;
-		exact_stress[96][2] = -0.0133367684 ;
-		exact_stress[97][2] = -0.0129665311 ;
-		exact_stress[98][2] = -0.0124386065 ;
-		exact_stress[99][2] = -0.0120011751 ;
-		exact_stress[100][2] = -0.0117569450 ;
-		exact_stress[101][2] = -0.0112786715 ;
-		exact_stress[102][2] = -0.0106175056 ;
-		exact_stress[103][2] = -0.0100841577 ;
-		exact_stress[104][2] = -0.0097910926 ;
-		exact_stress[105][2] = -0.0092255757 ;
-		exact_stress[106][2] = -0.0084594300 ;
-		exact_stress[107][2] = -0.0078525736 ;
-		exact_stress[108][2] = -0.0075228427 ;
-		exact_stress[109][2] = -0.0068932845 ;
-		exact_stress[110][2] = -0.0060530163 ;
-		exact_stress[111][2] = -0.0053966326 ;
-		exact_stress[112][2] = -0.0050430978 ;
-		exact_stress[113][2] = -0.0043737300 ;
-		exact_stress[114][2] = -0.0034910205 ;
-		exact_stress[115][2] = -0.0028093355 ;
-		exact_stress[116][2] = -0.0024448557 ;
-		exact_stress[117][2] = -0.0017596614 ;
-		exact_stress[118][2] = -0.0008654085 ;
-		exact_stress[119][2] = -0.0001817122 ;
-		#endif
-
-		// 矩形のグローバル
-		// global = 8x8, gauss point = 4x4
-		# if 1
-		exact_stress[0][0] = 0.3978066152 ;
-		exact_stress[1][0] = 0.2776174894 ;
-		exact_stress[2][0] = 0.0752278028 ;
-		exact_stress[3][0] = -0.0296602207 ;
-		exact_stress[4][0] = -0.0659905077 ;
-		exact_stress[5][0] = -0.1077071692 ;
-		exact_stress[6][0] = -0.1309224809 ;
-		exact_stress[7][0] = -0.1370166360 ;
-		exact_stress[8][0] = -0.1382558518 ;
-		exact_stress[9][0] = -0.1387237370 ;
-		exact_stress[10][0] = -0.1378819309 ; 
-		exact_stress[11][0] = -0.1370934565 ; 
-		exact_stress[12][0] = -0.1367461154 ; 
-		exact_stress[13][0] = -0.1362875469 ; 
-		exact_stress[14][0] = -0.1360310196 ; 
-		exact_stress[15][0] = -0.1359957035 ; 
-		exact_stress[16][0] = -0.1359964304 ; 
-		exact_stress[17][0] = -0.1361090807 ; 
-		exact_stress[18][0] = -0.1369448332 ; 
-		exact_stress[19][0] = -0.1385281896 ; 
-		exact_stress[20][0] = -0.1398247963 ; 
-		exact_stress[21][0] = -0.1432760121 ; 
-		exact_stress[22][0] = -0.1499874746 ; 
-		exact_stress[23][0] = -0.1566994835 ; 
-		exact_stress[24][0] = -0.1606068284 ; 
-		exact_stress[25][0] = -0.1675450618 ; 
-		exact_stress[26][0] = -0.1707544969 ; 
-		exact_stress[27][0] = -0.1597596120 ; 
-		exact_stress[28][0] = -0.1445561856 ; 
-		exact_stress[29][0] = -0.0888596432 ; 
-		exact_stress[30][0] = 0.0395498449 ;
-		exact_stress[31][0] = 0.1222017639 ;
-				
-		exact_stress[0][1] = 10.15340309 ;
-		exact_stress[1][1] = 10.1985178 ;
-		exact_stress[2][1] = 10.25294709 ;
-		exact_stress[3][1] = 10.25945215 ;
-		exact_stress[4][1] = 10.25352872 ;
-		exact_stress[5][1] = 10.23380182 ;
-		exact_stress[6][1] = 10.20416764 ;
-		exact_stress[7][1] = 10.18419702 ;
-		exact_stress[8][1] = 10.17514312 ;
-		exact_stress[9][1] = 10.16125121 ;
-		exact_stress[10][1] = 10.14867009 ;
-		exact_stress[11][1] = 10.14255614 ;
-		exact_stress[12][1] = 10.14031026 ;
-		exact_stress[13][1] = 10.13760212 ;
-		exact_stress[14][1] = 10.13618714 ;
-		exact_stress[15][1] = 10.13599716 ;
-		exact_stress[16][1] = 10.13599498 ;
-		exact_stress[17][1] = 10.13595296 ;
-		exact_stress[18][1] = 10.13563026 ;
-		exact_stress[19][1] = 10.13496404 ;
-		exact_stress[20][1] = 10.13436212 ;
-		exact_stress[21][1] = 10.13248785 ;
-		exact_stress[22][1] = 10.12746 ;
-		exact_stress[23][1] = 10.11981222 ;
-		exact_stress[24][1] = 10.11342644 ;
-		exact_stress[25][1] = 10.0942999 ;
-		exact_stress[26][1] = 10.04465984 ;
-		exact_stress[27][1] = 9.972221403 ;
-		exact_stress[28][1] = 9.914764256 ;
-		exact_stress[29][1] = 9.760684751 ;
-		exact_stress[30][1] = 9.484314866 ;
-		exact_stress[31][1] = 9.326588534 ;
-				
-		exact_stress[0][2] = 0.039789578 ;
-		exact_stress[1][2] = 0.140779741 ;
-		exact_stress[2][2] = 0.142642973 ;
-		exact_stress[3][2] = 0.097476878 ;
-		exact_stress[4][2] = 0.071232001 ;
-		exact_stress[5][2] = 0.027837913 ;
-		exact_stress[6][2] = -0.012794217 ;
-		exact_stress[7][2] = -0.033296714 ;
-		exact_stress[8][2] = -0.041365645 ;
-		exact_stress[9][2] = -0.052508678 ;
-		exact_stress[10][2] = -0.061446065 ;
-		exact_stress[11][2] = -0.065425406 ;
-		exact_stress[12][2] = -0.066830013 ;
-		exact_stress[13][2] = -0.06848373 ;
-		exact_stress[14][2] = -0.069330574 ;
-		exact_stress[15][2] = -0.069443384 ;
-		exact_stress[16][2] = -0.069446231 ;
-		exact_stress[17][2] = -0.06963631 ;
-		exact_stress[18][2] = -0.071057815 ;
-		exact_stress[19][2] = -0.073807362 ;
-		exact_stress[20][2] = -0.076116772 ;
-		exact_stress[21][2] = -0.082541258 ;
-		exact_stress[22][2] = -0.096428777 ;
-		exact_stress[23][2] = -0.112911309 ;
-		exact_stress[24][2] = -0.124387043 ;
-		exact_stress[25][2] = -0.152178109 ;
-		exact_stress[26][2] = -0.202798794 ;
-		exact_stress[27][2] = -0.25131512 ;
-		exact_stress[28][2] = -0.277541051 ;
-		exact_stress[29][2] = -0.311727139 ;
-		exact_stress[30][2] = -0.255095637 ;
-		exact_stress[31][2] = -0.068071913 ;
-		#endif
-	}
-	else
+	else if(type_load != 2)
 	{
 		printf("Error: Unknown type_load in Setting_Dist_Load_2D\n");
 		exit(1);
 	}
 
+	double hole_radius = 5.0;
+	double tension = 10.0;
+	double pi = std::acos(-1.0);
+
+	// ガウス点で計算した厳密解を格納する [σxx, σyy, τxy]
+	vector<vector<double>> exact_stress(
+		GP_1D_load * info->Total_Knot_to_mesh[Total_mesh],
+		vector<double>(3, 0.0));
 
     // 範囲検索処理
     if (iCoord == 0)
@@ -3195,13 +2529,40 @@ void setDistLoad_infinite_plate_with_hole(int mesh_n, int iPatch, int iCoord, do
                 Local_Coord[jCoord] = val_jCoord_Local;
 				Local_Coord[iCoord] = Gxi_1D_load[ig];
 
-				if (debug_flag)
-				{
-					double out_coord[2];
-					int element = No_Element_for_Integration[iii];
-					physical_coord(element, Local_Coord, out_coord, info);
-					printf("Element %d, point %d, Physical Coord: %f, %f\n", element, ig, out_coord[0], out_coord[1]);
-				}
+
+				double gauss_xy_coord[2];
+				double gauss_rtheta_coord[2];
+				int element = No_Element_for_Integration[iii];
+				physical_coord(element, Local_Coord, gauss_xy_coord, info);
+				gauss_rtheta_coord[0] = sqrt(gauss_xy_coord[0] * gauss_xy_coord[0] + gauss_xy_coord[1] * gauss_xy_coord[1]);
+				gauss_rtheta_coord[1] = atan2(gauss_xy_coord[1], gauss_xy_coord[0]) + 270.0 * pi / 180.0;
+
+				// cout << "gauss_xy_coord[0] = " << gauss_xy_coord[0] << "\tgauss_xy_coord[1] = " << gauss_xy_coord[1] << "\t\n";
+				// cout << "gauss_rtheta_coord[0] = " << gauss_rtheta_coord[0] << "\tgauss_rtheta_coord[1] = " << gauss_rtheta_coord[1] << "\t\n";
+
+				const double r = gauss_rtheta_coord[0];
+				const double theta = gauss_rtheta_coord[1];
+				const double cos_theta = cos(theta);
+				const double sin_theta = sin(theta);
+				const double cos_2theta = cos(2.0 * theta);
+				const double sin_2theta = sin(2.0 * theta);
+				const double radius_ratio_squared = (hole_radius * hole_radius) / (r * r);
+				const double radius_ratio_fourth = radius_ratio_squared * radius_ratio_squared;
+
+				// 円孔を有する無限板の極座標系での厳密解
+				const double sigma_rr = tension / 2.0 * (1.0 - radius_ratio_squared) + tension / 2.0 * (1.0 - 4.0 * radius_ratio_squared + 3.0 * radius_ratio_fourth) * cos_2theta;
+				const double sigma_thetatheta = tension / 2.0 * (1.0 + radius_ratio_squared) - tension / 2.0 * (1.0 + 3.0 * radius_ratio_fourth) * cos_2theta;
+				const double tau_rtheta = -tension / 2.0 * (1.0 + 2.0 * radius_ratio_squared - 3.0 * radius_ratio_fourth) * sin_2theta;
+
+				// cout << "sigma_rr = " <<sigma_rr << "\t" << "sigma_thetatheta = " << sigma_thetatheta << "\t" <<"tau_rtheta = " << tau_rtheta << "\t\n";
+
+				// 極座標系からカーデシアン座標系へテンソル変換
+				const int stress_index = ig + iii * GP_1D_load;
+				exact_stress[stress_index][0] = sigma_rr * sin_theta * sin_theta + sigma_thetatheta * cos_theta * cos_theta + 2.0 * tau_rtheta * sin_theta * cos_theta;
+				exact_stress[stress_index][1] = sigma_rr * cos_theta * cos_theta + sigma_thetatheta * sin_theta * sin_theta - 2.0 * tau_rtheta * sin_theta * cos_theta;
+				exact_stress[stress_index][2] = (sigma_thetatheta - sigma_rr) * sin_theta * cos_theta + tau_rtheta * (sin_theta * sin_theta - cos_theta * cos_theta);
+
+				printf("exact_stress[0] = %0.16f\texact_stress[1] = %0.16f\texact_stress[2] = %0.16f\n", exact_stress[stress_index][0], exact_stress[stress_index][1], exact_stress[stress_index][2]);
 
                 // 境界での形状関数、微分ベクトル計算（線積分用）
 				vector<double> R(MAX_NO_CP_ON_ELEMENT);
@@ -3251,7 +2612,6 @@ void setDistLoad_infinite_plate_with_hole(int mesh_n, int iPatch, int iCoord, do
 
                 // ガウス点での応力テンソルを取得
                 double stress_tensor[3] = {0.0}; // [σxx, σyy, τxy]
-                int stress_index = ig + iii * GP_1D_load;
                 stress_tensor[0] = exact_stress[stress_index][0]; // σxx
                 stress_tensor[1] = exact_stress[stress_index][1]; // σyy
                 stress_tensor[2] = exact_stress[stress_index][2]; // τxy

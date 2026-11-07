@@ -19,6 +19,7 @@ class average_points;
 class distance_norm;
 class J_info;
 class J_point_info;
+class J_sampling_point_info;
 
 using namespace std;
 
@@ -44,8 +45,6 @@ public:
 	int CALCLATE_DISPLACEMENT;
 	int INTEGRAL_DOMAIN_TYPE;
 	int CRACK_TYPE;
-	int OUTPUT_FREE_SURFACE;
-	int CRACK_LOAD;
 	
 	void get_data(const char *s, information *info);
 };
@@ -483,22 +482,47 @@ public:
 	vector<double> delta_arc_length;
 	vector<double> delta_arc_length_at_half_para;
 
-	// for free surface
-	vector<vector<double>> coord_fs;
-	vector<vector<double>> normal_fs;
-	vector<double> J_val_fs;
-	vector<double> J_integral_area_fs;
-
-	vector<double> delta_arc_length_fs;
-	vector<double> delta_arc_length_at_half_para_fs;
-
-
 	// interaction integral method
 	vector<vector<double>> IIM_K_val;
 	vector<vector<vector<double>>> Q;
 
+	vector<int> e_on_curve; // 各 line の曲線上の要素
+	int sub_n;
+
 	J_point_info(information *info, int patch, int dir1, int dir2, int dir3, int dir4);
 	void init(J_info &J, information *info);
+};
+
+
+class alignas(64) face_para {
+public:
+	int e;
+	vector<double> para_s;
+	vector<double> para_e;
+
+	face_para(int dim) : e(0), para_s(dim, 0.0), para_e(dim, 0.0) {}
+};
+
+
+class alignas(64) J_sampling_point_info {
+public:
+	bool isCalculated = false;
+
+	vector<double> coord;
+	vector<double> normal;
+	double J_val;
+	double J_integral_area;
+
+	// for vertex identification
+	vector<double> coord_s;
+	vector<double> coord_e;
+	vector<double> coord_n; // 同じ前縁位置で r_dir = +1 側の点 (normal の向き判定用)
+	bool start_point = false;
+	bool end_point = false;
+
+	vector<face_para> face;
+
+	J_sampling_point_info(int dim) : coord(dim, 0.0), normal(dim, 0.0), J_val(0.0), J_integral_area(0.0), coord_s(dim, 0.0), coord_e(dim, 0.0), coord_n(dim, 0.0), face(2, face_para(dim)) {}
 };
 
 
@@ -555,7 +579,11 @@ public:
 	vector<double> equivalent_plastic_strain;
 	vector<double> previous_W;
 
-	sub_ele_J(int gp_num_1d, int gp_num, int e, int p, int sub_n, int face_n, int line, int slice, int face, int J_list_index, int jp_list_index, int crack_dir, double *sub_gp_para, double *sub_gp_weight) : gp_num_1d(gp_num_1d), gp_num(gp_num), e(e), p(p), sub_n(sub_n), face_n(face_n), line(line), slice(slice), face(face), J_list_index(J_list_index), jp_list_index(jp_list_index), crack_dir(crack_dir), gp(sub_gp_para), w(sub_gp_weight) {}
+	// for vertex sampling points
+	int face_for_vertex; // 0 or 1
+	int vertex_connectivity_index;
+
+	sub_ele_J(int gp_num_1d, int gp_num, int e, int p, int sub_n, int face_n, int line, int slice, int face, int J_list_index, int jp_list_index, int crack_dir, double *sub_gp_para, double *sub_gp_weight, int face_for_vertex, int vertex_connectivity_index) : gp_num_1d(gp_num_1d), gp_num(gp_num), e(e), p(p), sub_n(sub_n), face_n(face_n), line(line), slice(slice), face(face), J_list_index(J_list_index), jp_list_index(jp_list_index), crack_dir(crack_dir), gp(sub_gp_para), w(sub_gp_weight), face_for_vertex(face_for_vertex), vertex_connectivity_index(vertex_connectivity_index) {}
 	void init(information *info);
 };
 

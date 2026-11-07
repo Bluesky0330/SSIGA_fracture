@@ -262,6 +262,23 @@ bool get_info_J(vector<J_point_info> &jp_list, vector<J_info> &J_list, informati
 		J_list.emplace_back(temp_p + 2, 1, 0, 1, 5/*sub_n*/);
 		J_list.emplace_back(temp_p + 3, 1, 0, 1, 5/*sub_n*/);
 	}
+	else if (info->c.INTEGRAL_DOMAIN_TYPE == 7) // half of Surface Center Crack at the hole in a Plate ( one - eighth )
+	{
+		int temp_p = info->Total_Patch_to_mesh[1];
+	
+		jp_list.emplace_back(info, temp_p + 0, 1, 0, 1, 2);
+		jp_list.emplace_back(info, temp_p + 4, 1, 0, 1, 2);
+	
+		J_list.emplace_back(temp_p + 0, 1, 0, 0, 3/*sub_n*/);
+		J_list.emplace_back(temp_p + 1, 1, 0, 0, 3/*sub_n*/);
+		J_list.emplace_back(temp_p + 2, 1, 0, 0, 3/*sub_n*/);
+		J_list.emplace_back(temp_p + 3, 1, 0, 0, 3/*sub_n*/);
+		J_list.emplace_back(temp_p + 4, 1, 0, 1, 3/*sub_n*/);
+		J_list.emplace_back(temp_p + 5, 1, 0, 1, 3/*sub_n*/);
+		J_list.emplace_back(temp_p + 6, 1, 0, 1, 3/*sub_n*/);
+		J_list.emplace_back(temp_p + 7, 1, 0, 1, 3/*sub_n*/);
+
+	}
 	else
 	{
 		printf("Error: Invalid INTEGRAL_DOMAIN_TYPE\n");
@@ -288,6 +305,9 @@ void calc_J(information *info)
 	static vector<J_point_info> jp_list;
 	static vector<J_info> J_list;
 
+	static vector<vector<int>> vertex_connectivity; // vertex connectivity for each patch
+	static vector<J_sampling_point_info> J_sampling_points; // sampling points (vertices) for J integral calculation
+
 	static vector<sub_ele_J> sub_ele;
 
 	static vector<double> sub_gp_para(sub_gp_n * info->DIMENSION, 0.0);
@@ -300,6 +320,7 @@ void calc_J(information *info)
 	static bool isInitialized = false;
 	if (!isInitialized)
 	{
+
 		Gauss_point(info, sub_gp_n_1d, sub_gp_weight.data(), sub_gp_para.data(), sub_gp_weight_1d_dummy.data(), sub_gp_para_1d_dummy.data());
 
 		isInitialized = get_info_J(jp_list, J_list, info, circle_r);
@@ -396,14 +417,14 @@ void calc_J(information *info)
 		}
 		#endif
 		
-		// calc vertual crack extension area
+		// search curve element (e_on_curve) for each line of each jp_list
 		for (size_t i = 0; i < jp_list.size(); i++)
 		{
 			J_point_info &jp = jp_list[i];
 			int index = 0;
 			for (size_t j = 0; j < J_list.size(); j++)
 			{
-				if (J_list[j].p == jp_list[i].p)
+				if (J_list[j].p == jp.p)
 				{
 					index = j;
 					break;
@@ -412,8 +433,8 @@ void calc_J(information *info)
 
 			for (size_t j = 0; j < J_list[index].e_list.size(); j++)
 			{
-				// search curve element
-				int e_on_curve = -1;
+				int &e_on_curve = jp.e_on_curve[j];
+				e_on_curve = -1;
 				int crack_dir = jp.crack_dir;
 				int target_e = J_list[index].e_list[j][0]; // e_list has same ENC
 				for (size_t k = 0; k < jp.ele_in_normal_patch.size(); k++)
@@ -430,71 +451,179 @@ void calc_J(information *info)
 					printf("error: e_on_curve not found\n");
 					exit(1);
 				}
-
-				// ローカルかグローバルかの判定
-				bool islocal = (e_on_curve >= info->Total_Element_to_mesh[1]);
-
-				// calc vertual crack extension area
-				make_virtual_crack_extension_area(jp, J_list[i], j, e_on_curve, islocal, info);
 			}
 		}
-		// 自由表面の端部での計算
-		if (info->c.OUTPUT_FREE_SURFACE == 1)
+
+		// make connectivity for vertex points
+		// (隣接する jp_list の端の頂点は共有する。共有相手が無い端 = 前縁の両端(自由表面))
+		vertex_connectivity.clear();
+		J_sampling_points.clear();
+		vertex_connectivity.resize(jp_list.size());
+		class start_end_status {
+		public:
+			int jp_list_index; // index of jp_list
+			int e;
+			bool isEndPoint; // false: start point, true: end point
+
+			start_end_status(int jp_list_index, int element_index, bool is_end_point) : jp_list_index(jp_list_index), e(element_index), isEndPoint(is_end_point) {}
+		};
+
+		printf("after make start end list\n");
+		fflush(stdout);
+
+		vector<start_end_status> a;
+		int counter = 0;
+		for (size_t i = 0; i < jp_list.size(); i++)
 		{
-			const int free_surface_indices[2] = {0, static_cast<int>(jp_list.size()) - 1};
-			for (int idx = 0; idx < 2; idx++)
+			printf("begin jp i=%zu, jp_size=%zu\n", i, jp_list[i].e_on_curve.size());
+			fflush(stdout);
+
+			int start_e = jp_list[i].e_on_curve.front();
+			int end_e = jp_list[i].e_on_curve.back();
+
+			a.emplace_back(i, start_e, false);
+			a.emplace_back(i, end_e, true);
+
+			vector<start_end_status> c;
+			c.emplace_back(i, start_e, false);
+			c.emplace_back(i, end_e, true);
+
+			// search start point
+			vector<bool> isFound(c.size(), false);
+			vector<int> opp_jp_list_index(c.size());
+			vector<bool> opp_isEndPoint(c.size(), false);
+			for (size_t j = 0; j < c.size(); j++)
 			{
-				int i = free_surface_indices[idx];
 
-				J_point_info &jp = jp_list[i];
-				int index = 0;
-				for (size_t j = 0; j < J_list.size(); j++)
+				printf("i=%zu, j=%zu, c_e=%d, ecn_size=%zu, total_element=%d\n",i,j,c[j].e,info->ecn.size(),info->Total_Element_to_mesh[Total_mesh]);
+				fflush(stdout);
+				
+				if (c[j].e < 0 ||
+				    static_cast<size_t>(c[j].e) >= info->ecn.size())
 				{
-					if (J_list[j].p == jp_list[i].p)
+				    fprintf(stderr,
+				            "Invalid ecn index: i=%zu, j=%zu, e=%d, ecn_size=%zu\n",
+				            i, j, c[j].e, info->ecn.size());
+				    exit(1);
+				}
+
+				vector<int> &target_ecn = info->ecn[c[j].e];
+				for (size_t k = 0; k < a.size(); k++)
+				{
+					bool found = false;
+
+					if (a[k].jp_list_index == static_cast<int>(i))
+						continue;
+
+					for (size_t l = 0; l < target_ecn.size(); l++)
+						if (target_ecn[l] == a[k].e)
+						{
+							found = true;
+							break;
+						}
+
+					if (found)
 					{
-						index = j;
-						break;
+						isFound[j] = true;
+						opp_jp_list_index[j] = a[k].jp_list_index;
+						if (a[k].isEndPoint)
+							opp_isEndPoint[j] = true;
 					}
 				}
-
-				if (J_list[index].e_list.empty())
-				{
-					printf("error: e_list is empty\n");
-					exit(1);
-				}
-
-				size_t j = (idx == 0) ? 0 : (J_list[index].e_list.size() - 1);
-				if (J_list[index].e_list[j].empty())
-				{
-					printf("error: e_list[%zu] is empty\n", j);
-					exit(1);
-				}
-
-				// search curve element
-				int e_on_curve = -1;
-				int crack_dir = jp.crack_dir;
-				int target_e = J_list[index].e_list[j][0]; // e_list has same ENC
-				for (size_t k = 0; k < jp.ele_in_normal_patch.size(); k++)
-				{
-					int e = jp.ele_in_normal_patch[k];
-					if (info->ENC[e * info->DIMENSION + crack_dir] == info->ENC[target_e * info->DIMENSION + crack_dir])
-					{
-						e_on_curve = e;
-						break;
-					}
-				}
-				if (e_on_curve == -1)
-				{
-					printf("error: e_on_curve not found\n");
-					exit(1);
-				}
-
-				// ローカルかグローバルかの判定
-				bool islocal = (e_on_curve >= info->Total_Element_to_mesh[1]);
-
-				// calc vertual crack extension area (free-surface end element only)
-				make_virtual_crack_extension_area_on_free_surface(jp, J_list[i], idx, e_on_curve, islocal, info);
 			}
+
+			for (size_t j = 0; j < jp_list[i].e_on_curve.size() * jp_list[i].sub_n + 1; j++)
+			{
+				//start
+				if (j == 0 && isFound[0])
+				{
+				    const int opp = opp_jp_list_index[0];
+					
+				    if (opp < 0 ||
+				        static_cast<size_t>(opp) >= vertex_connectivity.size() ||
+				        vertex_connectivity[opp].empty())
+				    {
+				        fprintf(stderr, "Invalid start vertex connectivity\n");
+				        exit(1);
+				    }
+				
+				    int temp_val = opp_isEndPoint[0]
+				        ? vertex_connectivity[opp].back()
+				        : vertex_connectivity[opp].front();
+				
+				    vertex_connectivity[i].emplace_back(temp_val);
+				    continue;
+				}
+
+				vertex_connectivity[i].emplace_back(counter++);
+
+				//end
+				if (j == jp_list[i].e_on_curve.size() * jp_list[i].sub_n && isFound[1])
+				{
+				    const int opp = opp_jp_list_index[1];
+					
+				    if (opp < 0 ||
+				        static_cast<size_t>(opp) >= vertex_connectivity.size() ||
+				        vertex_connectivity[opp].empty())
+				    {
+				        fprintf(stderr, "Invalid end vertex connectivity\n");
+				        exit(1);
+				    }
+				
+				    int temp_val = opp_isEndPoint[1]
+				        ? vertex_connectivity[opp].back()
+				        : vertex_connectivity[opp].front();
+				
+				    vertex_connectivity[i].emplace_back(temp_val);
+				    continue;
+				}
+			}
+		}
+		J_sampling_points.resize(counter, J_sampling_point_info(info->DIMENSION));
+
+		printf("before make virtual crack area\n");
+		fflush(stdout);
+
+		// calc vertual crack extension area (sub-interval centers) and vertex coordinates
+		for (size_t i = 0; i < jp_list.size(); i++)
+		{
+			J_point_info &jp = jp_list[i];
+			int index = 0;
+			for (size_t j = 0; j < J_list.size(); j++)
+			{
+				if (J_list[j].p == jp.p)
+				{
+					index = j;
+					break;
+				}
+			}
+
+			for (size_t j = 0; j < J_list[index].e_list.size(); j++)
+			{
+				// ローカルかグローバルかの判定
+				bool islocal = (jp.e_on_curve[j] >= info->Total_Element_to_mesh[1]);
+
+				make_virtual_crack_extension_area(jp, J_list[i], j, jp.e_on_curve[j], islocal, sub_gp_para_1d_dummy.data(), sub_gp_weight_1d_dummy.data(), sub_gp_n_1d, info);
+				make_vertex_coord(vertex_connectivity[i], J_sampling_points, J_list[i], jp.e_on_curve[j], islocal, j * jp.sub_n, info);
+			}
+		}
+
+		// calc vertual crack extension area at vertex
+		for (size_t i = 0; i < jp_list.size(); i++)
+		{
+			J_point_info &jp = jp_list[i];
+			int index = 0;
+			for (size_t j = 0; j < J_list.size(); j++)
+			{
+				if (J_list[j].p == jp.p)
+				{
+					index = j;
+					break;
+				}
+			}
+
+			for (size_t j = 0; j < J_list[index].e_list.size(); j++)
+				make_virtual_crack_extension_area_at_vertex(vertex_connectivity[i], J_sampling_points, J_list[i], j * jp.sub_n, sub_gp_para_1d_dummy.data(), sub_gp_weight_1d_dummy.data(), sub_gp_n_1d, info);
 		}
 
 		// alloc sub_ele
@@ -514,7 +643,10 @@ void calc_J(information *info)
 							{
 								int jp_list_index = J_list[i].normal_info_num;
 								int e = J_list[i].e_list[j][k];
-								local_sub_ele.emplace_back(sub_gp_n_1d, sub_gp_n, e, info->Element_patch[e], J_list[i].sub_n, face_n, j, l, m, i, jp_list_index, J_list[i].crack_dir, sub_gp_para.data(), sub_gp_weight.data());
+								int face_for_vertex = (m == 0) ? 1 : 0;
+								vector<int> &target_vcn = vertex_connectivity[jp_list_index];
+								int vertex_connectivity_index = (m == 0) ? target_vcn[j * J_list[i].sub_n + l] : target_vcn[j * J_list[i].sub_n + l + 1];
+								local_sub_ele.emplace_back(sub_gp_n_1d, sub_gp_n, e, info->Element_patch[e], J_list[i].sub_n, face_n, j, l, m, i, jp_list_index, J_list[i].crack_dir, sub_gp_para.data(), sub_gp_weight.data(), face_for_vertex, vertex_connectivity_index);
 							}
 
 			#pragma omp critical (sub_ele_merge_lock)
@@ -532,7 +664,7 @@ void calc_J(information *info)
 	}
 
 	// calc J
-	J_sub_element(J_list, jp_list, sub_ele, info);
+	J_sub_element(J_sampling_points, J_list, jp_list, sub_ele, info);
 
 	// debug output SIF in MODE1
 	std::ofstream output_sif_file("output_sif.txt");
@@ -546,49 +678,38 @@ void calc_J(information *info)
 		output_sif_file << "patches, points, x, y, theta_deg, K, J\n";
 	}
 
+	const double E_prime = E / (1.0 - nu * nu);
+
+	// sub-interval centers
 	for (size_t i = 0; i < jp_list.size(); i++)
 	{
-		// 自由表面かの判定
-		bool do_free_surface_extra = (info->c.OUTPUT_FREE_SURFACE == 1) && (i == 0 || i == jp_list.size() - 1);
-		int fs_index = (do_free_surface_extra && i == 0) ? 0 : 1;
-
-		if (do_free_surface_extra && fs_index == 0)
-		{
-			double J = jp_list[i].J_val_fs[fs_index];
-			if (info->c.CRACK_TYPE == 1)
-				J *= 2.0;
-			double E_prime = E / (1.0 - nu * nu);
-			double K = sqrt(E_prime * J);
-			double theta_deg = atan2(jp_list[i].coord_fs[fs_index][1] / circle_r[1], jp_list[i].coord_fs[fs_index][0] / circle_r[0]) * 180.0 / M_PI;
-			printf("i: %zu fs: %d (x,y,θ,K,J): %.15e %.15e %.15e %.15e %.15e\n", i, fs_index, jp_list[i].coord_fs[fs_index][0], jp_list[i].coord_fs[fs_index][1], theta_deg, K, J);
-			if (output_sif_file.is_open())
-				output_sif_file << i << " " << fs_index << " " << jp_list[i].coord_fs[fs_index][0] << " " << jp_list[i].coord_fs[fs_index][1] << " " << theta_deg << " " << K << " " << J << "\n";
-		}
 		for (size_t j = 0; j < jp_list[i].J_val.size(); j++)
-		{	
+		{
 			double J = jp_list[i].J_val[j];
 			if (info->c.CRACK_TYPE == 1) // symmetric
 				J *= 2.0;
-			double E_prime = E / (1.0 - nu * nu);
 			double K = sqrt(E_prime * J);
 			double theta_deg = atan2(jp_list[i].coord[j][1] / circle_r[1], jp_list[i].coord[j][0] / circle_r[0]) * 180.0 / M_PI;
 			printf("i: %zu j: %zu (x,y,θ,K,J): %.15e %.15e %.15e %.15e %.15e\n", i, j, jp_list[i].coord[j][0], jp_list[i].coord[j][1], theta_deg, K, J);
 			if (output_sif_file.is_open())
 				output_sif_file << i << " " << j << " " << jp_list[i].coord[j][0] << " " << jp_list[i].coord[j][1] << " " << theta_deg << " " << K << " " << J << "\n";
+		}
+	}
+	printf("\n");
 
-		}
-		if (do_free_surface_extra && fs_index == 1)
-		{
-			double J = jp_list[i].J_val_fs[fs_index];
-			if (info->c.CRACK_TYPE == 1)
-				J *= 2.0;
-			double E_prime = E / (1.0 - nu * nu);
-			double K = sqrt(E_prime * J);
-			double theta_deg = atan2(jp_list[i].coord_fs[fs_index][1] / circle_r[1], jp_list[i].coord_fs[fs_index][0] / circle_r[0]) * 180.0 / M_PI;
-			printf("i: %zu fs: %d (x,y,θ,K,J): %.15e %.15e %.15e %.15e %.15e\n", i, fs_index, jp_list[i].coord_fs[fs_index][0], jp_list[i].coord_fs[fs_index][1], theta_deg, K, J);
-			if (output_sif_file.is_open())
-				output_sif_file << i << " " << fs_index << " " << jp_list[i].coord_fs[fs_index][0] << " " << jp_list[i].coord_fs[fs_index][1] << " " << theta_deg << " " << K << " " << J << "\n";			
-		}
+	// vertices (J_sampling_points): sub-interval boundaries including both ends of the crack front (free surface)
+	if (output_sif_file.is_open())
+		output_sif_file << "vertex, x, y, theta_deg, K, J\n";
+	for (size_t i = 0; i < J_sampling_points.size(); i++)
+	{
+		double J = J_sampling_points[i].J_val;
+		if (info->c.CRACK_TYPE == 1) // symmetric
+			J *= 2.0;
+		double K = sqrt(E_prime * J);
+		double theta_deg = atan2(J_sampling_points[i].coord[1] / circle_r[1], J_sampling_points[i].coord[0] / circle_r[0]) * 180.0 / M_PI;
+		printf("vertex: %zu (x,y,θ,K,J): %.15e %.15e %.15e %.15e %.15e\n", i, J_sampling_points[i].coord[0], J_sampling_points[i].coord[1], theta_deg, K, J);
+		if (output_sif_file.is_open())
+			output_sif_file << i << " " << J_sampling_points[i].coord[0] << " " << J_sampling_points[i].coord[1] << " " << theta_deg << " " << K << " " << J << "\n";
 	}
 	printf("\n");
 	if (output_sif_file.is_open())
@@ -687,569 +808,391 @@ void writeVTKFile(const std::vector<debug_J_vtk>& debug_J, const std::string& fi
     std::cout << "VTK file written to: " << filename << std::endl;
 }
 
-
-void make_virtual_crack_extension_area(J_point_info &jp, J_info &J, size_t line, int e_on_curve, bool islocal, information *info)
+// 変位要素のパラメータ座標(tilde座標)から物理座標を求める
+void calc_coord_from_tilde_para(int e, bool islocal, vector<double> &para, vector<double> &coord, information *info)
 {
+	for (int i = 0; i < info->DIMENSION; i++)
+		coord[i] = 0.0;
+
+	vector<double> R(MAX_NO_CP_ON_ELEMENT);
+	if (!islocal)
+	{
+		shape_and_dshape(R.data(), para.data(), e, info);
+		for (int m = 0; m < info->No_Control_point_ON_ELEMENT[info->Element_patch[e]]; m++)
+			for (int n = 0; n < info->DIMENSION; n++)
+				coord[n] += R[m] * info->Node_Coordinate[info->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + m] * (info->DIMENSION + 1) + n];
+	}
+	else
+	{
+		vector<double> para_glo(info->DIMENSION, 0.0);
+		int ele_glo = trans_local_para_to_global_para(e, para.data(), para_glo.data(), info);
+		shape_and_dshape(R.data(), para_glo.data(), ele_glo, info);
+		for (int m = 0; m < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_glo]]; m++)
+			for (int n = 0; n < info->DIMENSION; n++)
+				coord[n] += R[m] * info->Node_Coordinate[info->Controlpoint_of_Element[ele_glo * MAX_NO_CP_ON_ELEMENT + m] * (info->DIMENSION + 1) + n];
+	}
+}
+
+// グローバル要素用の Make_a_tilde_prime に対応するローカル要素(SS-IGA)版
+void Make_a_tilde_prime_for_SSIGA(int ele_disp, double *para_disp, double *a, information *info, int crack_dir, double delta)
+{
+	const int dim = info->DIMENSION;
+
+	vector<double> para_geo(dim, 0.0); // ローカル形状要素パラメータ座標
+	vector<double> para_glo(dim, 0.0); // グローバル要素パラメータ座標
+
+	int ele_geo = trans_local_para_to_local_geo_para(ele_disp, para_disp, para_geo.data(), info);
+	int ele_glo = trans_local_para_to_global_para(ele_disp, para_disp, para_glo.data(), info);
+
+	vector<double> R_geo(MAX_NO_CP_ON_ELEMENT);
+	vector<double> R_glo(MAX_NO_CP_ON_ELEMENT);
+	vector<double> dR_geo(MAX_NO_CP_ON_ELEMENT * dim);
+	vector<double> dR_glo(MAX_NO_CP_ON_ELEMENT * dim);
+
+	geo_shape_and_dshape(R_geo.data(), dR_geo.data(), para_geo.data(), ele_geo, false, info);
+	shape_and_dshape(R_glo.data(), dR_glo.data(), para_glo.data(), ele_glo, false, info);
+
+	const int n_geo = info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[ele_geo]];
+	const int n_glo = info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_glo]];
+
+	// 変位要素空間の微分によって生じる定数 (Make_a_q_for_SSIGA の coef_flag = true と同じ)
+	for (int i = 0; i < dim; i++)
+	{
+		double coef = dShapeFunc_from_paren(i, ele_disp, info);
+		for (int j = 0; j < n_geo; j++)
+			dR_geo[j * dim + i] *= coef;
+	}
+
+	// サブ要素空間の微分によって生じる定数
+	vector<double> coef_sub(dim, 1.0);
+	coef_sub[crack_dir] = delta;
+	for (int i = 0; i < dim; i++)
+		for (int j = 0; j < n_geo; j++)
+			dR_geo[j * dim + i] *= coef_sub[i];
+
+	vector<double> a_geo(dim * dim, 0.0);
+	vector<double> b_glo(dim * dim, 0.0);
+	for (int i = 0; i < dim; i++)
+		for (int j = 0; j < dim; j++)
+		{
+			for (int k = 0; k < n_geo; k++)
+			{
+				int id0 = info->Geo_Controlpoint_of_Element[ele_geo * MAX_NO_CP_ON_ELEMENT + k] * (dim + 1) + i;
+				a_geo[i * dim + j] += dR_geo[k * dim + j] * info->Geo_Node_Coordinate[id0];
+			}
+			for (int k = 0; k < n_glo; k++)
+			{
+				int id0 = info->Controlpoint_of_Element[ele_glo * MAX_NO_CP_ON_ELEMENT + k] * (dim + 1) + i;
+				b_glo[i * dim + j] += dR_glo[k * dim + j] * info->Node_Coordinate[id0];
+			}
+		}
+
+	for (int i = 0; i < dim; i++)
+		for (int j = 0; j < dim; j++)
+		{
+			a[i * dim + j] = 0.0;
+			for (int k = 0; k < dim; k++)
+				a[i * dim + j] += b_glo[i * dim + k] * a_geo[k * dim + j];
+		}
+}
+
+
+// グローバル/ローカルの分岐をまとめたもの
+void Make_a_tilde_prime_dispatch(int e, bool islocal, vector<double> &para, double *a, information *info, int crack_dir, double delta)
+{
+	if (!islocal)
+		Make_a_tilde_prime(e, para.data(), a, info, crack_dir, delta);
+	else
+		Make_a_tilde_prime_for_SSIGA(e, para.data(), a, info, crack_dir, delta);
+}
+
+
+// 亀裂前縁の接線ベクトル(∂x/∂ξ_crack_dir, 未正規化)
+void calc_front_tangent(int e, bool islocal, vector<double> &para, vector<double> &tangent, int crack_dir, information *info)
+{
+	vector<double> b_dummy(info->DIMENSION * MAX_NO_CP_ON_ELEMENT);
+	vector<double> jacobian(info->DIMENSION * info->DIMENSION);
+	if (!islocal)
+		Make_B_component(e, para.data(), b_dummy.data(), info, 2, jacobian.data());
+	else
+		Make_B_component_for_SSIGA(e, para.data(), b_dummy.data(), info, 2, jacobian.data());
+
+	for (int m = 0; m < info->DIMENSION; m++)
+		tangent[m] = jacobian[m * info->DIMENSION + crack_dir];
+}
+
+
+// 前縁の接線・r_dir 側の点から 進展方向(normal)・亀裂面方向・前縁接線方向 を作る
+//   coord_c  : 評価点の座標 (r_dir = -1 側)
+//   coord_n  : 評価点と同じ前縁位置で r_dir = +1 側の点の座標 (区間中央では少しずれていてもよい)
+//   coord_ref: 向き判定用の基準点 (normal · (coord_n - coord_ref) > 0 となるように向きを揃える)
+void calc_normal_from_tangent(vector<double> &tangent_raw, vector<double> &coord_c, vector<double> &coord_n, vector<double> &coord_ref,
+							  vector<double> &normal, vector<double> &crack_surface_direction, vector<double> &tangent_direction, information *info)
+{
+	vector<double> vec_e(info->DIMENSION, 0.0);
+	for (int m = 0; m < info->DIMENSION; m++)
+		vec_e[m] = coord_n[m] - coord_c[m];
+
+	tangent_direction = tangent_raw;
+	vector_normalize(tangent_direction.data(), info->DIMENSION);
+
+	// The crack-surface direction uses a direction different from r_dir.
+	calc_normalized_cross(crack_surface_direction.data(), tangent_direction.data(), vec_e.data());
+
+	// The propagation direction is orthogonal to the front tangent and the crack-surface direction.
+	calc_normalized_cross(normal.data(), tangent_direction.data(), crack_surface_direction.data());
+	vector_normalize(normal.data(), info->DIMENSION);
+
+	// Preserve the existing propagation-direction convention.
+	double dot = 0.0;
+	for (int m = 0; m < info->DIMENSION; m++)
+		dot += normal[m] * (coord_n[m] - coord_ref[m]);
+	if (dot < 0.0)
+		for (int m = 0; m < info->DIMENSION; m++)
+			normal[m] *= -1.0;
+}
+
+void make_virtual_crack_extension_area(J_point_info &jp, J_info &J, size_t line, int e_on_curve, bool islocal, const double *gauss_point_1d, const double *gauss_w_1d, const int sub_gp_n_1d, information *info)
+{
+	const int face_n = 2;
+	const int dim = info->DIMENSION;
+
 	vector<double> &J_integral_area = jp.J_integral_area;
 	vector<vector<double>> &normal = jp.normal;
 	vector<vector<double>> &coord = jp.coord;
 
 	double delta = 1.0 / static_cast<double>(J.sub_n);
+	double delta_for_jac = delta / static_cast<double>(face_n);
 
 	for (int i = 0; i < J.sub_n; i++)
 	{
-		// calc para_disp
-		vector<double> para_disp_c(info->DIMENSION, 0.0);
-		vector<double> para_disp_s(info->DIMENSION, 0.0);
-		vector<double> para_disp_e(info->DIMENSION, 0.0);
-		vector<double> para_disp_n(info->DIMENSION, 0.0);
-		for (int m = 0; m < info->DIMENSION; m++)
-		{
-			// para
-			if (m == J.crack_dir)
-			{
-				double normalized_para_c = (static_cast<double>(i) + 0.5) * delta;
-				double normalized_para_s = (static_cast<double>(i) + 0.0) * delta;
-				double normalized_para_e = (static_cast<double>(i) + 1.0) * delta;
-				double normalized_para_n = (static_cast<double>(i) + 0.0) * delta;
-				para_disp_c[m] = normalized_para_c * 2.0 - 1.0;
-				para_disp_s[m] = normalized_para_s * 2.0 - 1.0;
-				para_disp_e[m] = normalized_para_e * 2.0 - 1.0;
-				para_disp_n[m] = normalized_para_n * 2.0 - 1.0;
-			}
-			else
-			{
-				para_disp_c[m] = -1.0;
-				para_disp_s[m] = -1.0;
-				para_disp_e[m] = -1.0;
-				para_disp_n[m] = -1.0;
-			}
-		}
-		para_disp_n[J.r_dir] = 1.0;
-		
-		vector<double> coord_c(info->DIMENSION, 0.0);
-		vector<double> coord_s(info->DIMENSION, 0.0);
-		vector<double> coord_e(info->DIMENSION, 0.0);
-		vector<double> coord_n(info->DIMENSION, 0.0);
-		if (!islocal)
-		{
-			vector<double> R_c(MAX_NO_CP_ON_ELEMENT);
-			vector<double> R_s(MAX_NO_CP_ON_ELEMENT);
-			vector<double> R_e(MAX_NO_CP_ON_ELEMENT);
-			vector<double> R_n(MAX_NO_CP_ON_ELEMENT);
-			shape_and_dshape(R_c.data(), para_disp_c.data(), e_on_curve, info);
-			shape_and_dshape(R_s.data(), para_disp_s.data(), e_on_curve, info);
-			shape_and_dshape(R_e.data(), para_disp_e.data(), e_on_curve, info);
-			shape_and_dshape(R_n.data(), para_disp_n.data(), e_on_curve, info);
-			for (int m = 0; m < info->No_Control_point_ON_ELEMENT[info->Element_patch[e_on_curve]]; m++)
-			{
-				for (int n = 0; n < info->DIMENSION; n++)
-				{
-					int id = info->Controlpoint_of_Element[e_on_curve * MAX_NO_CP_ON_ELEMENT + m] * (info->DIMENSION + 1) + n;
-					coord_c[n] += R_c[m] * info->Node_Coordinate[id];
-					coord_s[n] += R_s[m] * info->Node_Coordinate[id];
-					coord_e[n] += R_e[m] * info->Node_Coordinate[id];
-					coord_n[n] += R_n[m] * info->Node_Coordinate[id];
-				}
-			}
-		}
-		else
-		{
-			// calc global para
-			vector<double> para_glo_c(info->DIMENSION, 0.0);
-			vector<double> para_glo_s(info->DIMENSION, 0.0);
-			vector<double> para_glo_e(info->DIMENSION, 0.0);
-			vector<double> para_glo_n(info->DIMENSION, 0.0);
-			int ele_glo_c = trans_local_para_to_global_para(e_on_curve, para_disp_c.data(), para_glo_c.data(), info);
-			int ele_glo_s = trans_local_para_to_global_para(e_on_curve, para_disp_s.data(), para_glo_s.data(), info);
-			int ele_glo_e = trans_local_para_to_global_para(e_on_curve, para_disp_e.data(), para_glo_e.data(), info);
-			int ele_glo_n = trans_local_para_to_global_para(e_on_curve, para_disp_n.data(), para_glo_n.data(), info);
-			
-			// calc local coord (global para)
-			vector<double> R_c(MAX_NO_CP_ON_ELEMENT);
-			vector<double> R_s(MAX_NO_CP_ON_ELEMENT);
-			vector<double> R_e(MAX_NO_CP_ON_ELEMENT);
-			vector<double> R_n(MAX_NO_CP_ON_ELEMENT);
-			shape_and_dshape(R_c.data(), para_glo_c.data(), ele_glo_c, info);
-			shape_and_dshape(R_s.data(), para_glo_s.data(), ele_glo_s, info);
-			shape_and_dshape(R_e.data(), para_glo_e.data(), ele_glo_e, info);
-			shape_and_dshape(R_n.data(), para_glo_n.data(), ele_glo_n, info);
-			auto accumulate_coord = [&](int ele, const vector<double>& R, vector<double>& local_coord)
-			{
-			    int patch = info->Element_patch[ele];
-			    int cp_n = info->No_Control_point_ON_ELEMENT[patch];
-			
-			    for (int m = 0; m < cp_n; ++m)
-			    {
-			        int cp = info->Controlpoint_of_Element[ele * MAX_NO_CP_ON_ELEMENT + m];
-			        int base = cp * (info->DIMENSION + 1);
-			        for (int n = 0; n < info->DIMENSION; ++n)
-			            local_coord[n] += R[m] * info->Node_Coordinate[base + n];
-			    }
-			};
-			accumulate_coord(ele_glo_c, R_c, coord_c);
-			accumulate_coord(ele_glo_s, R_s, coord_s);
-			accumulate_coord(ele_glo_e, R_e, coord_e);
-			accumulate_coord(ele_glo_n, R_n, coord_n);
-		}
+		// calc para (tilde)
+		vector<double> para_c(dim, -1.0);
+		vector<double> para_s(dim, -1.0);
+		vector<double> para_n(dim, -1.0);
+		para_c[J.crack_dir] = ((static_cast<double>(i) + 0.5) * delta) * 2.0 - 1.0;
+		para_s[J.crack_dir] = ((static_cast<double>(i) + 0.0) * delta) * 2.0 - 1.0;
+		para_n[J.crack_dir] = ((static_cast<double>(i) + 0.0) * delta) * 2.0 - 1.0;
+		para_n[J.r_dir] = 1.0;
 
-		for (int m = 0; m < info->DIMENSION; m++)
+		vector<double> coord_c(dim, 0.0);
+		vector<double> coord_s(dim, 0.0);
+		vector<double> coord_n(dim, 0.0);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_c, coord_c, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_s, coord_s, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_n, coord_n, info);
+
+		for (int m = 0; m < dim; m++)
 			coord[line * J.sub_n + i][m] = coord_c[m];
 
-		vector<double> vec_a(info->DIMENSION, 0.0);
-		vector<double> vec_b(info->DIMENSION, 0.0);
-		vector<double> vec_c(info->DIMENSION, 0.0);
-		vector<double> vec_e(info->DIMENSION, 0.0);
-		for (int m = 0; m < info->DIMENSION; m++)
+		// calc J_integral_area
+		vector<double> jac_mat(dim * dim, 0.0);
+		double area = 0.0;
+		for (int j = 0; j < face_n; j++)
 		{
-			vec_a[m] = coord_c[m] - coord_s[m];
-			vec_b[m] = coord_e[m] - coord_c[m];
-			vec_c[m] = coord_e[m] - coord_s[m];
-			vec_e[m] = coord_n[m] - coord_c[m];
-		}
-
-		// 仮想亀裂進展面積ΔAは∫_{h_0} q dx_3で求める
-		const int gp_num = 4;
-		vector<double> gauss_w(gp_num * gp_num);
-		vector<double> gauss_point(gp_num * gp_num * info->DIMENSION);
-		vector<double> gauss_w_1d(gp_num);
-		vector<double> gauss_point_1d(gp_num);
-		Gauss_point(info, gp_num, gauss_w.data(), gauss_point.data(), gauss_w_1d.data(), gauss_point_1d.data());
-
-		auto integrate_segment = [&](double seg_start, double seg_end) -> double
-		{
-			if (seg_start == seg_end)
-				return 0.0;
-
-			double segment_scale = (seg_end - seg_start) / 2.0;
-			double segment_center = (seg_end + seg_start) / 2.0;
-			double segment_integral = 0.0;
-
-			for (int m = 0; m < gp_num; m++)
+			for (int k = 0; k < sub_gp_n_1d; k++)
 			{
-				double para_val = gauss_point_1d[m] * segment_scale + segment_center;
-				double q_gp = 0.0;
+				vector<double> sub_para(para_c);
+				double normalized_gp_para = (gauss_point_1d[k] + 1.0) * 0.5; // [0, 1]
+				double normalized_para = (static_cast<double>(i) + (normalized_gp_para + static_cast<double>(j)) / static_cast<double>(face_n)) * delta;
+				sub_para[J.crack_dir] = normalized_para * 2.0 - 1.0; // [-1, 1]
+				Make_a_tilde_prime_dispatch(e_on_curve, islocal, sub_para, jac_mat.data(), info, J.crack_dir, delta_for_jac);
 
-				if (para_val >= para_disp_s[J.crack_dir] && para_val <= para_disp_c[J.crack_dir])
-					q_gp = 1.0 - (para_val - para_disp_c[J.crack_dir]) / (para_disp_s[J.crack_dir] - para_disp_c[J.crack_dir]);
-				else if (para_val > para_disp_c[J.crack_dir] && para_val <= para_disp_e[J.crack_dir])
-					q_gp = 1.0 - (para_val - para_disp_c[J.crack_dir]) / (para_disp_e[J.crack_dir] - para_disp_c[J.crack_dir]);
-				else
-				{
-					printf("error: gp_coord out of range\n");
-					printf("patch: %d, element: %d, para_disp_s: %f, para_disp_c: %f, para_disp_e: %f, para_disp_gp: %f\n", info->Element_patch[e_on_curve], e_on_curve, para_disp_s[J.crack_dir], para_disp_c[J.crack_dir], para_disp_e[J.crack_dir], para_val);
-					exit(1);
-				}
+				double jac = 0.0;
+				for (int l = 0; l < dim; l++)
+					jac += jac_mat[l * dim + J.crack_dir] * jac_mat[l * dim + J.crack_dir];
+				jac = sqrt(jac);
 
-				vector<double> para_for_B(info->DIMENSION, -1.0);
-				para_for_B[J.crack_dir] = para_val;
-				vector<double> b_dummy(info->DIMENSION * MAX_NO_CP_ON_ELEMENT);
-				vector<double> a_matrix(info->DIMENSION == 2 ? 4 : 9);
-				if (!islocal)
-					Make_B_component(e_on_curve, para_for_B.data(), b_dummy.data(), info, 2, a_matrix.data());
-				else
-					Make_B_component_for_SSIGA(e_on_curve, para_for_B.data(), b_dummy.data(), info, 2, a_matrix.data());
-
-				double sum = 0.0;
-				for (int p = 0; p < info->DIMENSION; p++)
-					sum += a_matrix[p * info->DIMENSION + J.crack_dir] * a_matrix[p * info->DIMENSION + J.crack_dir];
-				double dxdeta_norm_m = sqrt(sum);
-
-				double weight = gauss_w_1d[m] * segment_scale;
-				double contrib = q_gp * weight * dxdeta_norm_m;
-				segment_integral += contrib;
-
-				// printf("GAUSS seg[%.6f,%.6f] gp %d: para=%.6f q=%.6f w=%.6e dxdeta=%.6e contrib=%.6e\n", seg_start, seg_end, m, para_val, q_gp, weight, dxdeta_norm_m, contrib);
-				// printf("  a_col:");
-				// for (int p = 0; p < info->DIMENSION; p++) printf(" %.6e", a_matrix[p * info->DIMENSION + J.crack_dir]);
-				// printf("\n");
+				double q = calc_q_1D(gauss_point_1d[k], j);
+				area += jac * gauss_w_1d[k] * q;
 			}
-
-			return segment_integral;
-		};
-
-		double integral = 0.0;
-		if (para_disp_c[J.crack_dir] > para_disp_s[J.crack_dir] && para_disp_e[J.crack_dir] > para_disp_c[J.crack_dir])
-		{
-			integral += integrate_segment(para_disp_s[J.crack_dir], para_disp_c[J.crack_dir]);
-			integral += integrate_segment(para_disp_c[J.crack_dir], para_disp_e[J.crack_dir]);
 		}
-		else
-		{
-			integral += integrate_segment(para_disp_s[J.crack_dir], para_disp_e[J.crack_dir]);
-		}
+		J_integral_area[line * J.sub_n + i] = area;
 
-		J_integral_area[line * J.sub_n + i] = integral;
+		// normal / crack surface direction / front tangent
+		vector<double> tangent_raw(dim, 0.0);
+		calc_front_tangent(e_on_curve, islocal, para_c, tangent_raw, J.crack_dir, info);
 
-		// Use the physical derivative in r_dir as the crack propagation normal.
-		vector<double> b_dummy(info->DIMENSION * MAX_NO_CP_ON_ELEMENT);
-		vector<double> jacobian(info->DIMENSION * info->DIMENSION);
-		if (!islocal)
-			Make_B_component(e_on_curve, para_disp_c.data(), b_dummy.data(), info, 2, jacobian.data());
-		else
-			Make_B_component_for_SSIGA(e_on_curve, para_disp_c.data(), b_dummy.data(), info, 2, jacobian.data());
-
-		vector<double> tangent_normal(info->DIMENSION, 0.0);
+		vector<double> crack_surface_direction(dim, 0.0);
+		vector<double> tangent_direction(dim, 0.0);
 		vector<double> &current_normal = normal[line * J.sub_n + i];
-		for (int m = 0; m < info->DIMENSION; m++)
-			tangent_normal[m] = jacobian[m * info->DIMENSION + J.crack_dir];
-		vector_normalize(tangent_normal.data(), info->DIMENSION);
-
-		// The crack-surface direction uses a direction different from r_dir.
-		vector<double> crack_surface_direction(info->DIMENSION, 0.0);
-		calc_normalized_cross(crack_surface_direction.data(), tangent_normal.data(), vec_e.data());
-
-		// The front tangent is orthogonal to the propagation and crack-surface directions.
-		calc_normalized_cross(current_normal.data(), tangent_normal.data(), crack_surface_direction.data());
-		vector_normalize(current_normal.data(), info->DIMENSION);
-
-		// Preserve the existing propagation-direction convention.
-		double dot = 0.0;
-		for (int m = 0; m < info->DIMENSION; m++)
-		    dot += current_normal[m] * (coord_n[m] - coord_s[m]);
-		if (dot > 0.0)
-		    for (int m = 0; m < info->DIMENSION; m++)
-		        current_normal[m] *= -1.0;
-
-		// // cross (a, b)
-		// vector<double> cross_vec_ab(info->DIMENSION, 0.0);
-		// bool isValid = calc_normalized_cross(cross_vec_ab.data(), vec_a.data(), vec_b.data());
-
-		// // cross (e, c)
-		// vector<double> cross_vec_ec(info->DIMENSION, 0.0);
-		// calc_normalized_cross(cross_vec_ec.data(), vec_e.data(), vec_c.data());
-
-		// // if cross (a, b) are parallel, use cross (c, ec)
-		// if (!isValid)
-		// {
-		// 	// cross (c, ec)
-		// 	vector<double> &current_normal = normal[line * J.sub_n + i];
-		// 	calc_normalized_cross(current_normal.data(), vec_c.data(), cross_vec_ec.data());
-		// }
-		// else
-		// {
-		// 	// cross (c, ab)
-		// 	vector<double> &current_normal = normal[line * J.sub_n + i];
-		// 	calc_normalized_cross(current_normal.data(), vec_c.data(), cross_vec_ab.data());
-
-		// 	// check direction
-		// 	double dot = 0.0;
-		// 	for (int m = 0; m < info->DIMENSION; m++)
-		// 		dot += current_normal[m] * vec_a[m];
-		// 	if (dot < 0.0)
-		// 		for (int m = 0; m < info->DIMENSION; m++)
-		// 			current_normal[m] *= -1.0;
-		// }
+		calc_normal_from_tangent(tangent_raw, coord_c, coord_n, coord_s, current_normal, crack_surface_direction, tangent_direction, info);
 
 		// debug normal direction
-		// cout << "line: " << line << " i: " << i << " normal: ";
-		// for (int m = 0; m < info->DIMENSION; m++)
-		// {
-		// 	cout << normal[line * J.sub_n + i][m] << "\t";
-		// }
-		// cout << endl;
-
-		// debug virtual crack extension area
-		// cout << "line: " << line << " i: " << i << " virtual crack extension area: " << J_integral_area[line * J.sub_n + i] << endl;
-
+		#if 0
+		cout << "line: " << line << " i: " << i << " normal: ";
+		for (int m = 0; m < dim; m++)
+			cout << normal[line * J.sub_n + i][m] << "\t";
+		cout << endl;
+		#endif
 
 		#if defined(INTERACTION_INTEGRAL_METHOD)
 		// Use the same directions for the interaction-integral basis.
-		vector<double> b_prop(info->DIMENSION, 0.0);
-		for (int m = 0; m < info->DIMENSION; m++) b_prop[m] = normal[line * J.sub_n + i][m];
-
-		for (int m = 0; m < info->DIMENSION; m++)
+		for (int m = 0; m < dim; m++)
 		{
-			jp.Q[line * J.sub_n + i][m][0] = b_prop[m]; // column 0: propagation (x')
-			jp.Q[line * J.sub_n + i][m][1] = crack_surface_direction[m]; // column 1: crack surface (y')
+			jp.Q[line * J.sub_n + i][m][0] = current_normal[m];           // column 0: propagation (x')
+			jp.Q[line * J.sub_n + i][m][1] = crack_surface_direction[m];  // column 1: crack surface (y')
 			jp.Q[line * J.sub_n + i][m][2] = tangent_direction[m];        // column 2: front tangent (z')
-		}
-		#endif
-
-		#if 0
-		#pragma omp critical
-		{
-			// debug output
-			printf("J_point[%d][%d] Q matrix:\n", line, i);
-			for (int m = 0; m < info->DIMENSION; m++)
-			{
-				printf("\t");
-				for (int n = 0; n < info->DIMENSION; n++)
-				{
-					printf("%.6e ", jp.Q[line * J.sub_n + i][m][n]);
-				}
-				printf("\n");
-			}
-			exit(0);
 		}
 		#endif
 	}
 }
 
 
-void make_virtual_crack_extension_area_on_free_surface(J_point_info &jp, J_info &J, int idx, int e_on_curve, bool islocal, information *info)
+void make_vertex_coord(vector<int> &vertex_connectivity, vector<J_sampling_point_info> &J_sampling_points, J_info &J, int e_on_curve, bool islocal, int offset, information *info)
 {
-	vector<double> &J_integral_area_fs = jp.J_integral_area_fs;
-	vector<vector<double>> &normal_fs = jp.normal_fs;
-	vector<vector<double>> &coord = jp.coord;
-	vector<vector<double>> &coord_fs = jp.coord_fs;
-
+	const int dim = info->DIMENSION;
 	double delta = 1.0 / static_cast<double>(J.sub_n);
 
-	if (coord.size() < 2)
+	for (int i = 0; i < J.sub_n; i++)
 	{
-		printf("error: coord size is too small for free surface storage\n");
-		exit(1);
-	}
-	#if defined(INTERACTION_INTEGRAL_METHOD)
-	int store_index = static_cast<int>(coord.size()) - 2 + idx;
-	#endif
-	int i = (idx == 0) ? 0 : (J.sub_n - 1);
+		J_sampling_point_info &point_s = J_sampling_points[vertex_connectivity[offset + i]];
+		J_sampling_point_info &point_e = J_sampling_points[vertex_connectivity[offset + i + 1]];
 
-	// calc para_disp
-	vector<double> para_disp_s(info->DIMENSION, 0.0);
-	vector<double> para_disp_e(info->DIMENSION, 0.0);
-	vector<double> para_disp_n(info->DIMENSION, 0.0);
-	for (int m = 0; m < info->DIMENSION; m++)
-	{
-		// para
-		if (m == J.crack_dir)
+		vector<double> para_c(dim, -1.0);
+		vector<double> para_s(dim, -1.0);
+		vector<double> para_e(dim, -1.0);
+		para_c[J.crack_dir] = ((static_cast<double>(i) + 0.5) * delta) * 2.0 - 1.0;
+		para_s[J.crack_dir] = ((static_cast<double>(i) + 0.0) * delta) * 2.0 - 1.0;
+		para_e[J.crack_dir] = ((static_cast<double>(i) + 1.0) * delta) * 2.0 - 1.0;
+
+		// r_dir = +1 側の点 (normal の向き判定用)
+		vector<double> para_ns(para_s);
+		vector<double> para_ne(para_e);
+		para_ns[J.r_dir] = 1.0;
+		para_ne[J.r_dir] = 1.0;
+
+		vector<double> coord_s(dim, 0.0), coord_e(dim, 0.0), coord_ns(dim, 0.0), coord_ne(dim, 0.0);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_s, coord_s, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_e, coord_e, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_ns, coord_ns, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_ne, coord_ne, info);
+
+		for (int m = 0; m < dim; m++)
 		{
-			double normalized_para_s = (static_cast<double>(i) + 0.0) * delta;
-			double normalized_para_e = (static_cast<double>(i) + 1.0) * delta;
-			double normalized_para_n;
-			if (idx == 0)
-				normalized_para_n = (static_cast<double>(i) + 0.0) * delta;
+			point_s.coord[m] = coord_s[m];
+			point_s.coord_n[m] = coord_ns[m];
+			point_s.face[1].e = e_on_curve;
+			point_s.face[1].para_s[m] = para_s[m];
+			point_s.face[1].para_e[m] = para_c[m];
+			point_s.end_point = true;
+
+			point_e.coord[m] = coord_e[m];
+			point_e.coord_n[m] = coord_ne[m];
+			point_e.face[0].e = e_on_curve;
+			point_e.face[0].para_s[m] = para_c[m];
+			point_e.face[0].para_e[m] = para_e[m];
+			point_e.start_point = true;
+		}
+	}
+}
+
+void make_virtual_crack_extension_area_at_vertex(vector<int> &vertex_connectivity, vector<J_sampling_point_info> &J_sampling_points, J_info &J, int offset, const double *gauss_point_1d, const double *gauss_w_1d, const int sub_gp_n_1d, information *info)
+{
+	const int face_n = 2;
+	const int dim = info->DIMENSION;
+
+	for (int i = 0; i < J.sub_n + 1; i++)
+	{
+		J_sampling_point_info &point = J_sampling_points[vertex_connectivity[offset + i]];
+
+		// 隣の jp_list と共有している頂点は一度だけ計算する
+		if (!point.isCalculated)
+			point.isCalculated = true;
+		else
+			continue;
+
+		vector<double> coord_vertex(point.coord);
+		vector<double> coord_n(point.coord_n);
+
+		// 前縁の接線: 存在する face 側の端点での接線を使う (2面ある場合は向きを揃えて平均)
+		vector<double> tangent_raw(dim, 0.0);
+		bool is_first = true;
+		for (int j = 0; j < face_n; j++)
+		{
+			if (!point.start_point && j == 0)
+				continue;
+			if (!point.end_point && j == 1)
+				continue;
+
+			// 頂点側の端: face[0] は para_e, face[1] は para_s
+			vector<double> para_vertex = (j == 0) ? point.face[j].para_e : point.face[j].para_s;
+			int current_e = point.face[j].e;
+			bool current_islocal = (current_e >= info->Total_Element_to_mesh[1]);
+
+			vector<double> t(dim, 0.0);
+			calc_front_tangent(current_e, current_islocal, para_vertex, t, J.crack_dir, info);
+			vector_normalize(t.data(), dim);
+
+			if (is_first)
+			{
+				tangent_raw = t;
+				is_first = false;
+			}
 			else
-				normalized_para_n = (static_cast<double>(i) + 1.0) * delta;
-			para_disp_s[m] = normalized_para_s * 2.0 - 1.0;
-			para_disp_e[m] = normalized_para_e * 2.0 - 1.0;
-			para_disp_n[m] = normalized_para_n * 2.0 - 1.0;
-		}
-		else
-		{
-			para_disp_s[m] = -1.0;
-			para_disp_e[m] = -1.0;
-			para_disp_n[m] = -1.0;
-		}
-	}
-	para_disp_n[J.r_dir] = 1.0;
-	
-	vector<double> coord_c(info->DIMENSION, 0.0);
-	vector<double> coord_s(info->DIMENSION, 0.0);
-	vector<double> coord_e(info->DIMENSION, 0.0);
-	vector<double> coord_n(info->DIMENSION, 0.0);
-	if (!islocal)
-	{
-		vector<double> R_s(MAX_NO_CP_ON_ELEMENT);
-		vector<double> R_e(MAX_NO_CP_ON_ELEMENT);
-		vector<double> R_n(MAX_NO_CP_ON_ELEMENT);
-		shape_and_dshape(R_s.data(), para_disp_s.data(), e_on_curve, info);
-		shape_and_dshape(R_e.data(), para_disp_e.data(), e_on_curve, info);
-		shape_and_dshape(R_n.data(), para_disp_n.data(), e_on_curve, info);
-		for (int m = 0; m < info->No_Control_point_ON_ELEMENT[info->Element_patch[e_on_curve]]; m++)
-		{
-			for (int n = 0; n < info->DIMENSION; n++)
 			{
-				int id = info->Controlpoint_of_Element[e_on_curve * MAX_NO_CP_ON_ELEMENT + m] * (info->DIMENSION + 1) + n;
-				coord_s[n] += R_s[m] * info->Node_Coordinate[id];
-				coord_e[n] += R_e[m] * info->Node_Coordinate[id];
-				coord_n[n] += R_n[m] * info->Node_Coordinate[id];
+				double d = 0.0;
+				for (int m = 0; m < dim; m++)
+					d += t[m] * tangent_raw[m];
+				double sign = (d < 0.0) ? -1.0 : 1.0;
+				for (int m = 0; m < dim; m++)
+					tangent_raw[m] += sign * t[m];
 			}
 		}
-	}
-	else
-	{
-		// calc global para
-		vector<double> para_glo_s(info->DIMENSION, 0.0);
-		vector<double> para_glo_e(info->DIMENSION, 0.0);
-		vector<double> para_glo_n(info->DIMENSION, 0.0);
-		int ele_glo_s = trans_local_para_to_global_para(e_on_curve, para_disp_s.data(), para_glo_s.data(), info);
-		int ele_glo_e = trans_local_para_to_global_para(e_on_curve, para_disp_e.data(), para_glo_e.data(), info);
-		int ele_glo_n = trans_local_para_to_global_para(e_on_curve, para_disp_n.data(), para_glo_n.data(), info);
 
-		// calc local coord (global para)
-		vector<double> R_s(MAX_NO_CP_ON_ELEMENT);
-		vector<double> R_e(MAX_NO_CP_ON_ELEMENT);
-		vector<double> R_n(MAX_NO_CP_ON_ELEMENT);
-		shape_and_dshape(R_s.data(), para_glo_s.data(), ele_glo_s, info);
-		shape_and_dshape(R_e.data(), para_glo_e.data(), ele_glo_e, info);
-		shape_and_dshape(R_n.data(), para_glo_n.data(), ele_glo_n, info);
-		auto accumulate_coord = [&](int ele, const vector<double>& R, vector<double>& local_coord)
+		vector<double> crack_surface_direction(dim, 0.0);
+		vector<double> tangent_direction(dim, 0.0);
+		calc_normal_from_tangent(tangent_raw, coord_vertex, coord_n, coord_vertex, point.normal, crack_surface_direction, tangent_direction, info);
+
+		// calc J_integral_area
+		vector<double> jac_mat(dim * dim, 0.0);
+		point.J_integral_area = 0.0;
+		for (int j = 0; j < face_n; j++)
 		{
-		    int patch = info->Element_patch[ele];
-		    int cp_n = info->No_Control_point_ON_ELEMENT[patch];
-		
-		    for (int m = 0; m < cp_n; ++m)
-		    {
-		        int cp = info->Controlpoint_of_Element[ele * MAX_NO_CP_ON_ELEMENT + m];
-		        int base = cp * (info->DIMENSION + 1);
-		        for (int n = 0; n < info->DIMENSION; ++n)
-		            local_coord[n] += R[m] * info->Node_Coordinate[base + n];
-		    }
-		};
-		accumulate_coord(ele_glo_s, R_s, coord_s);
-		accumulate_coord(ele_glo_e, R_e, coord_e);
-		accumulate_coord(ele_glo_n, R_n, coord_n);
-	}
+			if (!point.start_point && j == 0)
+				continue;
+			if (!point.end_point && j == 1)
+				continue;
 
-	vector<double> vec_a(info->DIMENSION, 0.0);
-	vector<double> vec_b(info->DIMENSION, 0.0);
+			// convert para
+			double normalized_para_s = (point.face[j].para_s[J.crack_dir] + 1.0) * 0.5; // [0, 1]
+			double normalized_para_e = (point.face[j].para_e[J.crack_dir] + 1.0) * 0.5; // [0, 1]
 
-	if (idx == 0) // start point of free surface
-	{
-		for (int m = 0; m < info->DIMENSION; m++)
-		{
-			coord_fs[idx][m] = coord_s[m];
-			vec_a[m] = coord_e[m] - coord_s[m];
-			vec_b[m] = coord_n[m] - coord_s[m];
-		}
-	}
-	else // end point of free surface
-	{
-		for (int m = 0; m < info->DIMENSION; m++)
-		{
-			coord_fs[idx][m] = coord_e[m];
-			vec_a[m] = coord_e[m] - coord_s[m];
-			vec_b[m] = coord_n[m] - coord_e[m];
-		}
-	}
+			int current_e = point.face[j].e;
+			bool current_islocal = (current_e >= info->Total_Element_to_mesh[1]);
+			double a = normalized_para_s;
+			double b = normalized_para_e - normalized_para_s;
+			double delta_for_jac = b; // dξ'/dζ
 
-	// Compute J_integral_area_fs by 1D Gauss integration over [para_disp_s, para_disp_e]
-	const int gp_num = 4;
-	vector<double> gauss_w(gp_num * gp_num);
-	vector<double> gauss_point(gp_num * gp_num * info->DIMENSION);
-	vector<double> gauss_w_1d(gp_num);
-	vector<double> gauss_point_1d(gp_num);
-	Gauss_point(info, gp_num, gauss_w.data(), gauss_point.data(), gauss_w_1d.data(), gauss_point_1d.data());
-
-	double seg_start = para_disp_s[J.crack_dir];
-	double seg_end = para_disp_e[J.crack_dir];
-	double segment_scale = (seg_end - seg_start) / 2.0;
-	double segment_center = (seg_end + seg_start) / 2.0;
-
-	double integral = 0.0;
-	for (int m = 0; m < gp_num; m++)
-	{
-		double para_val = gauss_point_1d[m] * segment_scale + segment_center;
-		// linear q over the endpoint element: q = 1 - (para - s)/(e - s)
-		double q_gp = 0.0;
-		if (idx == 0.0)  // start point of free surface: q = 1.0 at s, q = 0.0 at e
-			q_gp = 1.0 - (para_val - para_disp_s[J.crack_dir]) / (para_disp_e[J.crack_dir] - para_disp_s[J.crack_dir]);
-		else if (idx == 1.0)  // end point of free surface: q = 1.0 at e, q = 0.0 at s
-			q_gp = 1.0 - (para_val - para_disp_e[J.crack_dir]) / (para_disp_s[J.crack_dir] - para_disp_e[J.crack_dir]);
-
-		vector<double> para_for_B(info->DIMENSION, -1.0);
-		para_for_B[J.crack_dir] = para_val;
-		vector<double> b_dummy(info->DIMENSION * MAX_NO_CP_ON_ELEMENT);
-		vector<double> a_matrix(info->DIMENSION == 2 ? 4 : 9);
-		if (!islocal)
-			Make_B_component(e_on_curve, para_for_B.data(), b_dummy.data(), info, 2, a_matrix.data());
-		else
-			Make_B_component_for_SSIGA(e_on_curve, para_for_B.data(), b_dummy.data(), info, 2, a_matrix.data());
-
-		double sum = 0.0;
-		for (int p = 0; p < info->DIMENSION; p++)
-			sum += a_matrix[p * info->DIMENSION + J.crack_dir] * a_matrix[p * info->DIMENSION + J.crack_dir];
-		double dxdeta_norm_m = sqrt(sum);
-
-		double weight = gauss_w_1d[m] * segment_scale;
-		integral += q_gp * weight * dxdeta_norm_m;
-	}
-	J_integral_area_fs[idx] = integral;
-
-	// Build the propagation direction from the physical r_dir derivative.
-	// vector<double> &current_normal = normal_fs[idx];
-	// vector<double> para_disp_endpoint = (idx == 0) ? para_disp_s : para_disp_e;
-	// para_disp_endpoint[J.r_dir] += epsilon;
-	// vector<double> b_jacobian(info->DIMENSION * MAX_NO_CP_ON_ELEMENT);
-	// vector<double> jacobian(info->DIMENSION * info->DIMENSION);
-	// if (!islocal)
-	// 	Make_B_component(e_on_curve, para_disp_endpoint.data(), b_jacobian.data(), info, 2, jacobian.data());
-	// else
-	// 	Make_B_component_for_SSIGA(e_on_curve, para_disp_endpoint.data(), b_jacobian.data(), info, 2, jacobian.data());
-
-	// for (int m = 0; m < info->DIMENSION; m++)
-	// 	current_normal[m] = jacobian[m * info->DIMENSION + J.r_dir];
-
-	// Build the propagation direction from the vector from the free-surface start to end point.
-	vector<double> &current_normal = normal_fs[idx];
-	for (int m = 0; m < info->DIMENSION; m++)
-		current_normal[m] = vec_b[m];
-	vector_normalize(current_normal.data(), info->DIMENSION);
-
-	// The free-surface crack-surface direction uses the endpoint's non-r_dir vector.
-	vector<double> crack_surface_direction(info->DIMENSION, 0.0);
-	calc_normalized_cross(crack_surface_direction.data(), current_normal.data(), vec_a.data());
-
-	// The front tangent is the cross product of the two directions above.
-	vector<double> tangent_direction(info->DIMENSION, 0.0);
-	calc_normalized_cross(tangent_direction.data(), current_normal.data(), crack_surface_direction.data());
-
-	// check direction
-	double dot = 0.0;
-	for (int m = 0; m < info->DIMENSION; m++)
-		dot += current_normal[m] * vec_a[m];
-	if (idx == 0) // start point of free surface: normal should point outward from crack (same direction as vec_a)
-	{
-		if (dot > 0.0)
-			for (int m = 0; m < info->DIMENSION; m++)
+			for (int k = 0; k < sub_gp_n_1d; k++)
 			{
-				current_normal[m] *= -1.0;
-				crack_surface_direction[m] *= -1.0;
+				vector<double> sub_para(point.face[j].para_s);
+				double normalized_gp_para = (gauss_point_1d[k] + 1.0) * 0.5; // [0, 1]
+				double normalized_para = a + b * normalized_gp_para;
+				sub_para[J.crack_dir] = normalized_para * 2.0 - 1.0; // [-1, 1]
+				Make_a_tilde_prime_dispatch(current_e, current_islocal, sub_para, jac_mat.data(), info, J.crack_dir, delta_for_jac);
+
+				double jac = 0.0;
+				for (int l = 0; l < dim; l++)
+					jac += jac_mat[l * dim + J.crack_dir] * jac_mat[l * dim + J.crack_dir];
+				jac = sqrt(jac);
+
+				double q = calc_q_1D(gauss_point_1d[k], j);
+				point.J_integral_area += jac * gauss_w_1d[k] * q;
 			}
-	}
-	else // end point of free surface: normal should point inward to crack (opposite direction of vec_a)
-	{
-		if (dot < 0.0)
-			for (int m = 0; m < info->DIMENSION; m++)
-			{
-				current_normal[m] *= -1.0;
-				crack_surface_direction[m] *= -1.0;
-			}
-	}
-
-	// debug normal direction
-	cout << "idx: " << idx << " normal_fs: ";
-	for (int m = 0; m < info->DIMENSION; m++)
-	{
-		cout << current_normal[m] << "\t";
-	}
-	cout << endl;
-
-	// debug virtual crack extension area
-	// cout << "idx: " << idx << " virtual crack extension area: " << J_integral_area_fs[idx] << endl;
-
-
-	#if defined(INTERACTION_INTEGRAL_METHOD)
-	for (int m = 0; m < info->DIMENSION; m++)
-	{
-		jp.Q[store_index][m][0] = current_normal[m]; // column 0: propagation (x')
-		jp.Q[store_index][m][1] = crack_surface_direction[m]; // column 1: crack surface (y')
-		jp.Q[store_index][m][2] = tangent_direction[m]; // column 2: front tangent (z')
-	}
-	#endif
-
-	#if 0
-	#pragma omp critical
-	{
-		// debug output
-		printf("J_point[%d][%d] Q matrix:\n", max_line, i);
-		for (int m = 0; m < info->DIMENSION; m++)
-		{
-			printf("\t");
-			for (int n = 0; n < info->DIMENSION; n++)
-			{
-				printf("%.6e ", jp.Q[max_line * J.sub_n + i][m][n]);
-			}
-			printf("\n");
 		}
-		exit(0);
-	}
-	#endif
-}	
 
-void J_sub_element(vector<J_info> &J_list, vector<J_point_info> &jp_list, vector<sub_ele_J> &sub_ele, information *info)
+		#if 0
+		printf("Vertex point %d: normal = ", vertex_connectivity[offset + i]);
+		for (int m = 0; m < dim; m++)
+			printf("%.6e ", point.normal[m]);
+		printf(" J_integral_area = %.6e\n", point.J_integral_area);
+		#endif
+	}
+}
+
+
+void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_info> &J_list, vector<J_point_info> &jp_list, vector<sub_ele_J> &sub_ele, information *info)
 {
 	cout << "start J_sub_element" << endl;
 
@@ -1266,11 +1209,10 @@ void J_sub_element(vector<J_info> &J_list, vector<J_point_info> &jp_list, vector
 		for (size_t j = 0; j < jp_list[i].J_val.size(); j++)
 			jp_list[i].J_val[j] = 0.0;
 	}
-	constexpr size_t free_surface_slot_n = 2;
-	for (size_t i = 0; i < jp_list.size(); i++)
-		for (size_t j = 0; j < free_surface_slot_n && j < jp_list[i].J_val_fs.size(); j++)
-			jp_list[i].J_val_fs[j] = 0.0;
-	
+	// init J_sampling_points
+	for (size_t i = 0; i < J_sampling_points.size(); i++)
+		J_sampling_points[i].J_val = 0.0;
+
 	// init IIM_K_val
 	#if defined(INTERACTION_INTEGRAL_METHOD)
 	for (size_t i = 0; i < jp_list.size(); i++)
@@ -1285,9 +1227,8 @@ void J_sub_element(vector<J_info> &J_list, vector<J_point_info> &jp_list, vector
 		vector<vector<double>> local_J_val(jp_list.size());
 		for (size_t i = 0; i < jp_list.size(); i++)
 			local_J_val[i].resize(jp_list[i].J_val.size(), 0.0);
-		vector<vector<double>> local_J_val_fs(jp_list.size());
-		for (size_t i = 0; i < jp_list.size(); i++)
-			local_J_val_fs[i].resize(2, 0.0);
+		// cache J_sampling_points
+		vector<double> local_J_val_vertex(J_sampling_points.size(), 0.0);
 
 		// cache IIM_K_val
 		#if defined(INTERACTION_INTEGRAL_METHOD)
@@ -1318,21 +1259,7 @@ void J_sub_element(vector<J_info> &J_list, vector<J_point_info> &jp_list, vector
 				exit(1);
 			}
 
-			// 自由表面かの判定
-			bool is_startedge = (current_sub_ele.slice == 0 && current_sub_ele.line == 0 && static_cast<size_t>(current_sub_ele.jp_list_index) == 0);
-			bool is_endedge = (current_sub_ele.slice == current_sub_ele.sub_n - 1 && static_cast<size_t>(current_sub_ele.line) == current_J_list.e_list.size() - 1 && static_cast<size_t>(current_sub_ele.jp_list_index) == jp_list.size() - 1);
-			bool do_free_surface_extra = (info->c.OUTPUT_FREE_SURFACE == 1) && (is_startedge || is_endedge);
-			int fs_index = (is_startedge) ? 0 : 1;
-			if (do_free_surface_extra && (fs_index < 0 || static_cast<size_t>(fs_index) >= current_jp.J_integral_area_fs.size() || static_cast<size_t>(fs_index) >= current_jp.normal_fs.size()))
-			{
-				#pragma omp critical
-				{
-					printf("Error: fs_index out of range in calc_J (i=%zu, e=%d, jp=%d, fs_index=%d, area_fs_size=%zu, normal_fs_size=%zu)\n",
-						i, e, current_sub_ele.jp_list_index, fs_index, current_jp.J_integral_area_fs.size(), current_jp.normal_fs.size());
-					fflush(stdout);
-				}
-				exit(1);
-			}
+			int index_J_vertex = current_sub_ele.vertex_connectivity_index;
 
 			double delta = 1.0 / (static_cast<double>(current_J_list.sub_n * face_n));
 
@@ -1509,17 +1436,13 @@ void J_sub_element(vector<J_info> &J_list, vector<J_point_info> &jp_list, vector
 				vector<double> q_xitildei(info->DIMENSION, 0.0);
 				vector<double> a_inv(info->DIMENSION * info->DIMENSION, 0.0);
 
-				vector<double> q_grad_fs(info->DIMENSION, 0.0);
-				vector<double> q_xitildei_fs(info->DIMENSION, 0.0);
-				vector<double> a_inv_fs(info->DIMENSION * info->DIMENSION, 0.0);
-
-				double coef = 0.0;
-				double coef_fs = 0.0;
+				vector<double> q_grad_vertex(info->DIMENSION, 0.0);
+				vector<double> q_xitildei_vertex(info->DIMENSION, 0.0);
 
 				#ifndef SQUARE_PATCH
-				calc_q_gradient(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, info);
+				calc_q_gradient(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info);
 				#else
-				calc_q_gradient_square_patch(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, info);
+				calc_q_gradient_square_patch(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info);
 				#endif
 
 				double jac;
@@ -1536,8 +1459,11 @@ void J_sub_element(vector<J_info> &J_list, vector<J_point_info> &jp_list, vector
 
 				for (int k = 0; k < info->DIMENSION; k++)
 					for (int l = 0; l < info->DIMENSION; l++)
+					{
 						q_grad[k] += q_xitildei[l] * a_inv[l * info->DIMENSION + k];
-	
+						q_grad_vertex[k] += q_xitildei_vertex[l] * a_inv[l * info->DIMENSION + k];
+					}
+
 				if (fabs(current_jp.J_integral_area[index_J]) < 1.0e-30)
 				{
 					#pragma omp critical
@@ -1548,40 +1474,18 @@ void J_sub_element(vector<J_info> &J_list, vector<J_point_info> &jp_list, vector
 					}
 					exit(1);
 				}
-				coef = current_sub_ele.w[j] * jac / current_jp.J_integral_area[index_J];
-
-				// free surface extra term
-				if (do_free_surface_extra)
+				if (fabs(J_sampling_points[index_J_vertex].J_integral_area) < 1.0e-30)
 				{
-					calc_q_gradient_for_free_surface(e, fs_index, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei_fs, info);
-					double jac_fs;
-					if (e < info->Total_Element_to_mesh[1])
+					#pragma omp critical
 					{
-						jac_fs = Make_a_q(e, para_ptr, a_inv_fs.data(), info, current_J_list.crack_dir, delta, true);
-						Make_a_q(e, para_ptr, a_inv_fs.data(), info, current_J_list.crack_dir, 0.0, false);
+						printf("Error: vertex J_integral_area is zero (i=%zu, e=%d, vertex=%d, val=%.3e)\n",
+							i, e, index_J_vertex, J_sampling_points[index_J_vertex].J_integral_area);
+						fflush(stdout);
 					}
-					else
-					{
-						jac_fs = Make_a_q_for_SSIGA(e, para_ptr, a_inv_fs.data(), info, current_J_list.crack_dir, delta, true);
-						Make_a_q_for_SSIGA(e, para_ptr, a_inv_fs.data(), info, current_J_list.crack_dir, 0.0, false);
-					}
-					for (int k = 0; k < info->DIMENSION; k++)
-						for (int l = 0; l < info->DIMENSION; l++)
-							q_grad_fs[k] += q_xitildei_fs[l] * a_inv_fs[l * info->DIMENSION + k];
-
-					if (fabs(current_jp.J_integral_area_fs[fs_index]) < 1.0e-30)
-					{
-						#pragma omp critical
-						{
-							printf("Error: J_integral_area_fs is zero (i=%zu, e=%d, jp=%d, fs_index=%d, val=%.3e)\n",
-								i, e, current_sub_ele.jp_list_index, fs_index, current_jp.J_integral_area_fs[fs_index]);
-							fflush(stdout);
-						}
-						exit(1);
-					}
-					coef_fs = current_sub_ele.w[j] * jac_fs / current_jp.J_integral_area_fs[fs_index];
-
+					exit(1);
 				}
+				double coef = current_sub_ele.w[j] * jac / current_jp.J_integral_area[index_J];
+				double coef_vertex = current_sub_ele.w[j] * jac / J_sampling_points[index_J_vertex].J_integral_area;
 
 				vector<double> W_I(info->DIMENSION * info->DIMENSION, 0.0);
 				for (int k = 0; k < info->DIMENSION; k++)
@@ -1607,53 +1511,28 @@ void J_sub_element(vector<J_info> &J_list, vector<J_point_info> &jp_list, vector
 						}
 
 				vector<double> J_int(info->DIMENSION, 0.0);
+				vector<double> J_int_vertex(info->DIMENSION, 0.0);
 				for (int k = 0; k < info->DIMENSION; k++)
 					for (int l = 0; l < info->DIMENSION; l++)
 					{
 						J_int[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad[l] * coef;
-
-						// for debug jp_list == 0, jp_list[i].J_val == 22
-						// if (current_sub_ele.jp_list_index == 0)
-						// {
-						// 	printf("normal Debug: i=%zu, j=%d, k=%d, l=%d, stress_disp_grad=%.3e, W_I=%.3e, q_grad=%.3e, coef=%.3e\n",i, j, k, l, stress_disp_grad[l * info->DIMENSION + k], W_I[k * info->DIMENSION + l], q_grad[l], coef);
-						// 	fflush(stdout);
-						// }
+						J_int_vertex[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad_vertex[l] * coef_vertex;
 					}
 
 				for (int k = 0; k < info->DIMENSION; k++)
 				{
 					double val = J_int[k] * current_jp.normal[index_J][k];
 					local_J_val[current_sub_ele.jp_list_index][index_J] += val;
-				}
 
-
-				if (do_free_surface_extra)
-				{
-					vector<double> J_int_fs(info->DIMENSION, 0.0);
-					for (int k = 0; k < info->DIMENSION; k++)
-					{
-						for (int l = 0; l < info->DIMENSION; l++)
-						{
-							J_int_fs[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad_fs[l] * coef_fs;
-
-							// for debug jp_list == 1, fs_index == 1
-							// if (fs_index == 1)
-							// {
-							// 	printf("fs Debug: i=%zu, j=%d, k=%d, l=%d, stress_disp_grad=%.3e, W_I=%.3e, q_grad_fs=%.3e, coef_fs=%.3e\n",i, j, k, l, stress_disp_grad[l * info->DIMENSION + k], W_I[k * info->DIMENSION + l], q_grad_fs[l], coef_fs);
-							// 	fflush(stdout);
-							// }
-						}
-					}
-
-					for (int k = 0; k < info->DIMENSION; k++)
-					{
-						double val_fs = J_int_fs[k] * current_jp.normal_fs[fs_index][k];
-						local_J_val_fs[current_sub_ele.jp_list_index][fs_index] += val_fs;
-					}
+					double val_vertex = J_int_vertex[k] * J_sampling_points[index_J_vertex].normal[k];
+					local_J_val_vertex[index_J_vertex] += val_vertex;
 				}
 
 				// interaction integral method
 				#if defined(INTERACTION_INTEGRAL_METHOD)
+				const int index_J_sub = index_J;
+				const vector<vector<double>> &normal = current_jp.normal;
+				const double normal_projection_sign = 1.0;
 				vector<double> aux_W_I(info->DIMENSION * info->DIMENSION, 0.0);
 				vector<double> aux_disp_grad(info->DIMENSION * info->DIMENSION, 0.0);
 				vector<double> aux_strain_tensor(info->DIMENSION * info->DIMENSION, 0.0);
@@ -1732,9 +1611,8 @@ void J_sub_element(vector<J_info> &J_list, vector<J_point_info> &jp_list, vector
 			for (size_t i = 0; i < jp_list.size(); i++)
 				for (size_t j = 0; j < jp_list[i].J_val.size(); j++)
 					jp_list[i].J_val[j] += local_J_val[i][j];
-			for (size_t i = 0; i < jp_list.size(); i++)
-				for (size_t j = 0; j < free_surface_slot_n && j < jp_list[i].J_val_fs.size(); j++)
-					jp_list[i].J_val_fs[j] += local_J_val_fs[i][j];
+			for (size_t i = 0; i < local_J_val_vertex.size(); i++)
+				J_sampling_points[i].J_val += local_J_val_vertex[i];
 			
 			#if defined(INTERACTION_INTEGRAL_METHOD)
 			for (size_t i = 0; i < jp_list.size(); i++)
@@ -1848,7 +1726,7 @@ void vector_normalize(double *vec, int dim)
 	}
 }
 
-void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, information *info)
+void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info)
 {
 	int r_dir = J_list.r_dir;
 	int crack_dir = J_list.crack_dir;
@@ -1933,81 +1811,25 @@ void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_l
 		printf("  crack_ratio=%.10e r_ratio=%.10e line=%d face=%d\n", crack_ratio, r_ratio, line, face);
 		exit(0);
 	}
-}
 
-void calc_q_gradient_for_free_surface(int e, int fs_index, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, information *info)
-{
-	int r_dir = J_list.r_dir;
-	int crack_dir = J_list.crack_dir;
-	int patch = J_list.p;
-	double *knot_ptr_r_dir = &info->Position_Knots[info->Total_Knot_to_patch_dim[patch * info->DIMENSION + r_dir] + info->Order[patch * info->DIMENSION + r_dir]];
-	double *knot_ptr_crack_dir = &info->Position_Knots[info->Total_Knot_to_patch_dim[patch * info->DIMENSION + crack_dir] + info->Order[patch * info->DIMENSION + crack_dir]];
-
-	vector<double> natural_coord(2, 0.0);
-
-	// r_dir natural coord
-	int current_knot_r_dir = info->ENC[e * info->DIMENSION + r_dir];
-	natural_coord[0] = knot_ptr_r_dir[current_knot_r_dir] + 0.5 * (tilde_coord[r_dir] + 1.0) * (knot_ptr_r_dir[current_knot_r_dir + 1] - knot_ptr_r_dir[current_knot_r_dir]);
-	if (fabs(natural_coord[0] - knot_ptr_r_dir[current_knot_r_dir]) < MERGE_ERROR)
-		natural_coord[0] = knot_ptr_r_dir[current_knot_r_dir];
-	else if (fabs(natural_coord[0] - knot_ptr_r_dir[current_knot_r_dir + 1]) < MERGE_ERROR)
-		natural_coord[0] = knot_ptr_r_dir[current_knot_r_dir + 1];
-
-	// crack_dir natural coord
-	int current_knot_crack_dir = info->ENC[e * info->DIMENSION + crack_dir];
-	natural_coord[1] = knot_ptr_crack_dir[current_knot_crack_dir] + 0.5 * (tilde_coord[crack_dir] + 1.0) * (knot_ptr_crack_dir[current_knot_crack_dir + 1] - knot_ptr_crack_dir[current_knot_crack_dir]);
-	if (fabs(natural_coord[1] - knot_ptr_crack_dir[current_knot_crack_dir]) < MERGE_ERROR)
-		natural_coord[1] = knot_ptr_crack_dir[current_knot_crack_dir];
-	else if (fabs(natural_coord[1] - knot_ptr_crack_dir[current_knot_crack_dir + 1]) < MERGE_ERROR)
-		natural_coord[1] = knot_ptr_crack_dir[current_knot_crack_dir + 1];
-
-	vector<double> r_coord(2, 0.0);
-	vector<double> crack_coord(2, 0.0);
-	vector<double> temp(2, 0.0);
-
-	// r coordinate bounds
-	int ele_n_r_dir = info->No_Control_point[patch * info->DIMENSION + r_dir] - info->Order[patch * info->DIMENSION + r_dir];
-	r_coord[0] = knot_ptr_r_dir[0];
-	r_coord[1] = knot_ptr_r_dir[ele_n_r_dir];
-
-	// sub-element interval in crack direction
-	double delta = (knot_ptr_crack_dir[current_knot_crack_dir + 1] - knot_ptr_crack_dir[current_knot_crack_dir]) / static_cast<double>(J_list.sub_n);
-	temp[0] = knot_ptr_crack_dir[current_knot_crack_dir] + delta * line;
-	temp[1] = knot_ptr_crack_dir[current_knot_crack_dir] + delta * (line + 1);
-	if (fs_index == 0)
+	// vertex sampling points
+	// 頂点の q は、頂点で 1、区間中央で 0 となる帽子関数 (face_for_vertex: 0 -> 区間終端の頂点, 1 -> 区間始端の頂点)
+	if (face_for_vertex == 0)
 	{
-		crack_coord[0] = temp[0];
+		crack_coord[0] = 0.5 * (temp[0] + temp[1]);
 		crack_coord[1] = temp[1];
 	}
 	else
 	{
-		crack_coord[0] = temp[1];
+		crack_coord[0] = 0.5 * (temp[0] + temp[1]);
 		crack_coord[1] = temp[0];
 	}
 
-
-	// init
-	for (int i = 0; i < info->DIMENSION; i++)
-		q_grad[i] = 0.0;
-
-	// r_dir gradient: same formula as regular calc_q_gradient
-	q_grad[r_dir] = (-1.0 / (r_coord[1] - r_coord[0])) * (1.0 - (natural_coord[1] - crack_coord[0]) / (crack_coord[1] - crack_coord[0]));
-
-	// crack_dir gradient: depends on free-surface position (triangular q-function)
-	q_grad[crack_dir] = (-1.0 / (crack_coord[1] - crack_coord[0])) * (1.0 - (natural_coord[0] - r_coord[0]) / (r_coord[1] - r_coord[0]));
-
-	double crack_ratio = (natural_coord[1] - crack_coord[0]) / (crack_coord[1] - crack_coord[0]);
-	double r_ratio = (natural_coord[0] - r_coord[0]) / (r_coord[1] - r_coord[0]);
-	if (crack_ratio < -MERGE_ERROR || crack_ratio > 1.0 + MERGE_ERROR || r_ratio < -MERGE_ERROR || r_ratio > 1.0 + MERGE_ERROR)
-	{
-		printf("Error: invalid gradient range in calc_q_gradient_for_free_surface\n");
-		printf("  crack_ratio=%.10e r_ratio=%.10e line=%d face=%d fs_index=%d\n", crack_ratio, r_ratio, line, face, fs_index);
-		exit(0);
-	}
+	q_grad_vertex[r_dir] = (-1.0 / (r_coord[1] - r_coord[0])) * (natural_coord[1] - crack_coord[0]) / (crack_coord[1] - crack_coord[0]);
+	q_grad_vertex[crack_dir] = (1.0 / (crack_coord[1] - crack_coord[0])) * (1.0 - (natural_coord[0] - r_coord[0]) / (r_coord[1] - r_coord[0]));
 }
 
-
-void calc_q_gradient_square_patch(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, information *info)
+void calc_q_gradient_square_patch(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info)
 {
 	int quadrant = J_list.quadrant;
 
@@ -2136,6 +1958,33 @@ void calc_q_gradient_square_patch(int e, double *tilde_coord, int line, int face
 
 	for (int i = 0; i < info->DIMENSION; i++)
 		q_grad[i] *= coef_vec[i];
+
+	// vertex sampling points
+	if (face_for_vertex == 0)
+	{
+		crack_coord[0] = 0.5 * (temp[0] + temp[1]);
+		crack_coord[1] = temp[1];
+	}
+	else
+	{
+		crack_coord[0] = 0.5 * (temp[0] + temp[1]);
+		crack_coord[1] = temp[0];
+	}
+
+	for (int i = 0; i < info->DIMENSION; i++)
+		q_grad_vertex[i] = 0.0;
+
+	// r direction
+	q_grad_vertex[r1_dir] = (-1.0 / (r1_coord[1] - r1_coord[0])) * (natural_coord[1] - crack_coord[0]) / (crack_coord[1] - crack_coord[0]) * (1.0 - (natural_coord[2] - r2_coord[0]) / (r2_coord[1] - r2_coord[0]));
+
+	// crack direction
+	q_grad_vertex[crack_dir] = (1.0 - (natural_coord[0] - r1_coord[0]) / (r1_coord[1] - r1_coord[0])) * (1.0 / (crack_coord[1] - crack_coord[0])) * (1.0 - (natural_coord[2] - r2_coord[0]) / (r2_coord[1] - r2_coord[0]));
+
+	// r2 direction
+	q_grad_vertex[r2_dir] = (1.0 - (natural_coord[0] - r1_coord[0]) / (r1_coord[1] - r1_coord[0])) * (natural_coord[1] - crack_coord[0]) / (crack_coord[1] - crack_coord[0]) * (-1.0 / (r2_coord[1] - r2_coord[0]));
+
+	for (int i = 0; i < info->DIMENSION; i++)
+		q_grad_vertex[i] *= coef_vec[i];
 }
 
 
@@ -2679,5 +2528,3 @@ void Make_a_tilde_prime(int ele, double *para, double *a, information *info, int
 				a[i * info->DIMENSION + j] = a_3x3[i * info->DIMENSION + j];
 	}
 }
-
-
