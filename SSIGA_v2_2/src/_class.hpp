@@ -45,6 +45,7 @@ public:
 	int CALCLATE_DISPLACEMENT;
 	int INTEGRAL_DOMAIN_TYPE;
 	int CRACK_TYPE;
+	int XI_MAX_ONLY;
 	
 	void get_data(const char *s, information *info);
 };
@@ -463,7 +464,16 @@ public:
 
 	int quadrant;
 
+	// xi (r_dir) 方向の積分領域 (領域に含める xi 方向の要素数のリスト, 昇順)
+	//   例: {1,2,3,4,5} -> xi 方向の先頭(き裂前縁側)から 1,2,...,5 要素分の領域で J を計算
+	//   最大のみの場合は {パッチの r_dir 方向の全要素数}
+	vector<int> r_domain_n;
+
 	J_info(int patch, int dir1, int dir2, int normal_info_num1, int sub_n1) : p(patch), crack_dir(dir1), r_dir(dir2), normal_info_num(normal_info_num1), sub_n(sub_n1) {}
+
+	// max_only = true : 最大領域(パッチ全体)のみ。first, last は無視される
+	// max_only = false: 要素数 first ～ last (1始まり, 両端含む) の領域を順に計算
+	void set_r_domain(bool max_only, int first, int last, information *info);
 };
 
 
@@ -489,6 +499,10 @@ public:
 	vector<int> e_on_curve; // 各 line の曲線上の要素
 	int sub_n;
 
+	// xi 方向の積分領域ごとの J (J_val_r[領域番号][line * sub_n + slice])。J_val は最大領域の値
+	vector<int> r_domain_n;
+	vector<vector<double>> J_val_r;
+
 	J_point_info(information *info, int patch, int dir1, int dir2, int dir3, int dir4);
 	void init(J_info &J, information *info);
 };
@@ -511,6 +525,7 @@ public:
 	vector<double> coord;
 	vector<double> normal;
 	double J_val;
+	vector<double> J_val_r; // xi 方向の積分領域ごとの J。J_val は最大領域の値
 	double J_integral_area;
 
 	// for vertex identification

@@ -262,6 +262,11 @@ void J_point_info::init(J_info &J, information *info)
 	delta_arc_length.resize(size, 0.0);
 	delta_arc_length_at_half_para.resize(size, 0.0);
 
+	// xi direction integral domains
+	r_domain_n = J.r_domain_n;
+	J_val_r.clear();
+	J_val_r.resize(r_domain_n.size(), vector<double>(size, 0.0));
+
 	// interaction integral method
 	IIM_K_val.clear();
 	IIM_K_val.resize(size, vector<double>(3, 0.0)); // 3 MODES
@@ -338,4 +343,25 @@ void sub_ele_J::init(information *info)
 					coord[i * info->DIMENSION + k] += R_glo[j] * info->Node_Coordinate[info->Controlpoint_of_Element[e_glo * MAX_NO_CP_ON_ELEMENT + j] * (info->DIMENSION + 1) + k];
 		}
 	}
+}
+
+
+void J_info::set_r_domain(bool max_only, int first, int last, information *info)
+{
+	const int n_total = info->No_Control_point[p * info->DIMENSION + r_dir] - info->Order[p * info->DIMENSION + r_dir];
+
+	r_domain_n.clear();
+	if (max_only)
+	{
+		r_domain_n.emplace_back(n_total);
+		return;
+	}
+
+	if (first < 1 || last < first || last > n_total)
+	{
+		cerr << "Error: invalid xi-direction element range (patch " << p << ": first=" << first << ", last=" << last << ", available=" << n_total << ")" << endl;
+		exit(1);
+	}
+	for (int n = first; n <= last; n++)
+		r_domain_n.emplace_back(n);
 }

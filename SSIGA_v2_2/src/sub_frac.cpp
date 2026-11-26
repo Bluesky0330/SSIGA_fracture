@@ -284,6 +284,24 @@ bool get_info_J(vector<J_point_info> &jp_list, vector<J_info> &J_list, informati
 		printf("Error: Invalid INTEGRAL_DOMAIN_TYPE\n");
 		exit(1);
 	}
+
+	// ---------------------------------------------------------------------
+	// xi (r_dir) 方向の積分領域の設定
+	//   R_MAX_ONLY は設定ファイルの XI_MAX_ONLY (sub_pre.cpp で読み込み) で決まる
+	//   R_MAX_ONLY = true : 最大領域(xi 方向の全要素)のみで計算 (従来と同じ)。FIRST/LAST は無視
+	//   R_MAX_ONLY = false: xi 方向の先頭(き裂前縁側)から
+	//                       R_ELE_FIRST ～ R_ELE_LAST 要素分 (1始まり, 両端含む) の領域を
+	//                       1要素ずつ増やしながらそれぞれ計算する
+	//   例: R_ELE_FIRST = 2, R_ELE_LAST = 4 -> 2要素領域, 3要素領域, 4要素領域
+	// ---------------------------------------------------------------------
+	{
+		const bool R_MAX_ONLY = (info->c.XI_MAX_ONLY != 0);
+		const int R_ELE_FIRST = 1;
+		const int R_ELE_LAST = 10;
+
+		for (size_t i = 0; i < J_list.size(); i++)
+			J_list[i].set_r_domain(R_MAX_ONLY, R_ELE_FIRST, R_ELE_LAST, info);
+	}
 	return true;
 }
 
@@ -346,9 +364,17 @@ void calc_J(information *info)
 			int size = info->No_Control_point[current_p * info->DIMENSION + dir] - info->Order[current_p * info->DIMENSION + dir];
 			J_list[i].e_list.resize(size);
 	
+			// xi 方向の積分領域が未設定なら最大領域のみ
+			if (J_list[i].r_domain_n.empty())
+				J_list[i].set_r_domain(true, 1, 1, info);
+			const int r_n_max = J_list[i].r_domain_n.back(); // 最大の積分領域の xi 方向要素数
+
 			for (int j = 0; j < ele_n; j++)
 			{
 				int e = j + current_e;
+				// 最大の積分領域の外側の要素は使わない
+				if (info->ENC[e * info->DIMENSION + J_list[i].r_dir] >= r_n_max)
+					continue;
 				int enc = info->ENC[e * info->DIMENSION + J_list[i].crack_dir];
 				J_list[i].e_list[enc].emplace_back(e);
 			}
@@ -468,15 +494,10 @@ void calc_J(information *info)
 			start_end_status(int jp_list_index, int element_index, bool is_end_point) : jp_list_index(jp_list_index), e(element_index), isEndPoint(is_end_point) {}
 		};
 
-		printf("after make start end list\n");
-		fflush(stdout);
-
 		vector<start_end_status> a;
 		int counter = 0;
 		for (size_t i = 0; i < jp_list.size(); i++)
 		{
-			printf("begin jp i=%zu, jp_size=%zu\n", i, jp_list[i].e_on_curve.size());
-			fflush(stdout);
 
 			int start_e = jp_list[i].e_on_curve.front();
 			int end_e = jp_list[i].e_on_curve.back();
@@ -494,9 +515,6 @@ void calc_J(information *info)
 			vector<bool> opp_isEndPoint(c.size(), false);
 			for (size_t j = 0; j < c.size(); j++)
 			{
-
-				printf("i=%zu, j=%zu, c_e=%d, ecn_size=%zu, total_element=%d\n",i,j,c[j].e,info->ecn.size(),info->Total_Element_to_mesh[Total_mesh]);
-				fflush(stdout);
 				
 				if (c[j].e < 0 ||
 				    static_cast<size_t>(c[j].e) >= info->ecn.size())
@@ -580,9 +598,8 @@ void calc_J(information *info)
 			}
 		}
 		J_sampling_points.resize(counter, J_sampling_point_info(info->DIMENSION));
-
-		printf("before make virtual crack area\n");
-		fflush(stdout);
+		for (size_t i = 0; i < J_sampling_points.size(); i++)
+			J_sampling_points[i].J_val_r.assign(J_list[0].r_domain_n.size(), 0.0);
 
 		// calc vertual crack extension area (sub-interval centers) and vertex coordinates
 		for (size_t i = 0; i < jp_list.size(); i++)
@@ -675,41 +692,54 @@ void calc_J(information *info)
 	else
 	{
 		output_sif_file << std::scientific << std::setprecision(15);
-		output_sif_file << "patches, points, x, y, theta_deg, K, J\n";
+		output_sif_file << "type, id1, id2, x, y, theta_deg, K, J, r_ele_n\n"; // vertex: id1=頂点番号, id2=-1 / center: id1=jp_list番号, id2=区間番号
 	}
 
 	const double E_prime = E / (1.0 - nu * nu);
 
-	// sub-interval centers
-	for (size_t i = 0; i < jp_list.size(); i++)
-	{
-		for (size_t j = 0; j < jp_list[i].J_val.size(); j++)
-		{
-			double J = jp_list[i].J_val[j];
-			if (info->c.CRACK_TYPE == 1) // symmetric
-				J *= 2.0;
-			double K = sqrt(E_prime * J);
-			double theta_deg = atan2(jp_list[i].coord[j][1] / circle_r[1], jp_list[i].coord[j][0] / circle_r[0]) * 180.0 / M_PI;
-			printf("i: %zu j: %zu (x,y,θ,K,J): %.15e %.15e %.15e %.15e %.15e\n", i, j, jp_list[i].coord[j][0], jp_list[i].coord[j][1], theta_deg, K, J);
-			if (output_sif_file.is_open())
-				output_sif_file << i << " " << j << " " << jp_list[i].coord[j][0] << " " << jp_list[i].coord[j][1] << " " << theta_deg << " " << K << " " << J << "\n";
-		}
-	}
-	printf("\n");
+	const size_t nd_out = J_list[0].r_domain_n.size();
 
-	// vertices (J_sampling_points): sub-interval boundaries including both ends of the crack front (free surface)
-	if (output_sif_file.is_open())
-		output_sif_file << "vertex, x, y, theta_deg, K, J\n";
-	for (size_t i = 0; i < J_sampling_points.size(); i++)
+	auto output_row = [&](const char *type, long id1, long id2, const double *xy, double J, int r_ele_n)
 	{
-		double J = J_sampling_points[i].J_val;
 		if (info->c.CRACK_TYPE == 1) // symmetric
 			J *= 2.0;
 		double K = sqrt(E_prime * J);
-		double theta_deg = atan2(J_sampling_points[i].coord[1] / circle_r[1], J_sampling_points[i].coord[0] / circle_r[0]) * 180.0 / M_PI;
-		printf("vertex: %zu (x,y,θ,K,J): %.15e %.15e %.15e %.15e %.15e\n", i, J_sampling_points[i].coord[0], J_sampling_points[i].coord[1], theta_deg, K, J);
+		double theta_deg = atan2(xy[1] / circle_r[1], xy[0] / circle_r[0]) * 180.0 / M_PI;
+		printf("r_ele_n: %d %s %ld %ld (x,y,θ,K,J): %.15e %.15e %.15e %.15e %.15e\n", r_ele_n, type, id1, id2, xy[0], xy[1], theta_deg, K, J);
 		if (output_sif_file.is_open())
-			output_sif_file << i << " " << J_sampling_points[i].coord[0] << " " << J_sampling_points[i].coord[1] << " " << theta_deg << " " << K << " " << J << "\n";
+			output_sif_file << type << " " << id1 << " " << id2 << " " << xy[0] << " " << xy[1] << " " << theta_deg << " " << K << " " << J << " " << r_ele_n << "\n";
+	};
+
+	for (size_t d = 0; d < nd_out; d++)
+	{
+		const int r_ele_n = J_list[0].r_domain_n[d];
+		vector<bool> vertex_done(J_sampling_points.size(), false);
+
+		printf("domain: %d\n", d+1);
+		if (output_sif_file.is_open())
+			output_sif_file << "domain: " << d+1 << "\n";
+
+		auto output_vertex = [&](int v)
+		{
+			if (vertex_done[v])
+				return;
+			vertex_done[v] = true;
+			output_row("vertex", v, -1, J_sampling_points[v].coord.data(), J_sampling_points[v].J_val_r[d], r_ele_n);
+		};
+
+		for (size_t i = 0; i < jp_list.size(); i++)
+		{
+			const vector<int> &vc = vertex_connectivity[i];
+			for (size_t j = 0; j < jp_list[i].J_val_r[d].size(); j++)
+			{
+				output_vertex(vc[j]); // 区間始端の頂点
+				output_row("center", i, j, jp_list[i].coord[j].data(), jp_list[i].J_val_r[d][j], r_ele_n);
+				output_vertex(vc[j + 1]); // 区間終端の頂点
+			}
+		}
+		printf("\n");
+		if (output_sif_file.is_open())
+			output_sif_file << "\n";
 	}
 	printf("\n");
 	if (output_sif_file.is_open())
@@ -1213,6 +1243,21 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 	for (size_t i = 0; i < J_sampling_points.size(); i++)
 		J_sampling_points[i].J_val = 0.0;
 
+	// xi 方向の積分領域の数 (全 J_list で共通)
+	const size_t nd_r = J_list[0].r_domain_n.size();
+	#ifdef SQUARE_PATCH
+	if (nd_r > 1)
+	{
+		printf("Error: multiple xi-direction integral domains are not supported with SQUARE_PATCH\n");
+		exit(1);
+	}
+	#endif
+	for (size_t i = 0; i < jp_list.size(); i++)
+		for (size_t d = 0; d < jp_list[i].J_val_r.size(); d++)
+			jp_list[i].J_val_r[d].assign(jp_list[i].J_val_r[d].size(), 0.0);
+	for (size_t i = 0; i < J_sampling_points.size(); i++)
+		J_sampling_points[i].J_val_r.assign(nd_r, 0.0);
+
 	// init IIM_K_val
 	#if defined(INTERACTION_INTEGRAL_METHOD)
 	for (size_t i = 0; i < jp_list.size(); i++)
@@ -1224,11 +1269,13 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 	#pragma omp parallel
 	{
 		// cache J_val
-		vector<vector<double>> local_J_val(jp_list.size());
-		for (size_t i = 0; i < jp_list.size(); i++)
-			local_J_val[i].resize(jp_list[i].J_val.size(), 0.0);
-		// cache J_sampling_points
-		vector<double> local_J_val_vertex(J_sampling_points.size(), 0.0);
+		// [領域番号][jp_list番号][index_J]
+		vector<vector<vector<double>>> local_J_val_r(nd_r, vector<vector<double>>(jp_list.size()));
+		for (size_t d = 0; d < nd_r; d++)
+			for (size_t i = 0; i < jp_list.size(); i++)
+				local_J_val_r[d][i].resize(jp_list[i].J_val.size(), 0.0);
+		// cache J_sampling_points: [領域番号][頂点番号]
+		vector<vector<double>> local_J_val_vertex_r(nd_r, vector<double>(J_sampling_points.size(), 0.0));
 
 		// cache IIM_K_val
 		#if defined(INTERACTION_INTEGRAL_METHOD)
@@ -1262,6 +1309,9 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 			int index_J_vertex = current_sub_ele.vertex_connectivity_index;
 
 			double delta = 1.0 / (static_cast<double>(current_J_list.sub_n * face_n));
+
+			// この要素の xi 方向の要素番号 (0 始まり, き裂前縁側が 0)
+			const int r_idx = info->ENC[e * info->DIMENSION + current_J_list.r_dir];
 
 			for (int j = 0; j < current_sub_ele.gp_num; j++)
 			{
@@ -1432,18 +1482,7 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 					W += 0.5 * stress_trial[k] * strain_trial[k];
 
 				// (∂q/∂x_i) = ∂q/∂ξ^ * ∂ξ^/∂ξ * ∂ξ/∂x_i
-				vector<double> q_grad(info->DIMENSION, 0.0);
-				vector<double> q_xitildei(info->DIMENSION, 0.0);
 				vector<double> a_inv(info->DIMENSION * info->DIMENSION, 0.0);
-
-				vector<double> q_grad_vertex(info->DIMENSION, 0.0);
-				vector<double> q_xitildei_vertex(info->DIMENSION, 0.0);
-
-				#ifndef SQUARE_PATCH
-				calc_q_gradient(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info);
-				#else
-				calc_q_gradient_square_patch(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info);
-				#endif
 
 				double jac;
 				if (e < info->Total_Element_to_mesh[1])
@@ -1457,12 +1496,31 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 					Make_a_q_for_SSIGA(e, para_ptr, a_inv.data(), info, current_J_list.crack_dir, 0.0, false);
 				}
 
-				for (int k = 0; k < info->DIMENSION; k++)
-					for (int l = 0; l < info->DIMENSION; l++)
-					{
-						q_grad[k] += q_xitildei[l] * a_inv[l * info->DIMENSION + k];
-						q_grad_vertex[k] += q_xitildei_vertex[l] * a_inv[l * info->DIMENSION + k];
-					}
+				// xi 方向の積分領域ごとの q の勾配 (a_inv, jac は領域に依らない)
+				vector<vector<double>> q_grad_list(nd_r, vector<double>(info->DIMENSION, 0.0));
+				vector<vector<double>> q_grad_vertex_list(nd_r, vector<double>(info->DIMENSION, 0.0));
+				for (size_t d = 0; d < nd_r; d++)
+				{
+					const int r_n = current_J_list.r_domain_n[d];
+					if (r_idx >= r_n) // この領域の外側 (q = 0)
+						continue;
+
+					vector<double> q_xitildei(info->DIMENSION, 0.0);
+					vector<double> q_xitildei_vertex(info->DIMENSION, 0.0);
+
+					#ifndef SQUARE_PATCH
+					calc_q_gradient_r(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info, r_n);
+					#else
+					calc_q_gradient_square_patch(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info);
+					#endif
+
+					for (int k = 0; k < info->DIMENSION; k++)
+						for (int l = 0; l < info->DIMENSION; l++)
+						{
+							q_grad_list[d][k] += q_xitildei[l] * a_inv[l * info->DIMENSION + k];
+							q_grad_vertex_list[d][k] += q_xitildei_vertex[l] * a_inv[l * info->DIMENSION + k];
+						}
+				}
 
 				if (fabs(current_jp.J_integral_area[index_J]) < 1.0e-30)
 				{
@@ -1510,23 +1568,38 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 							stress_disp_grad[k * info->DIMENSION + l] += stress_tensor[k * info->DIMENSION + m] * disp_grad[l * info->DIMENSION + m];
 						}
 
-				vector<double> J_int(info->DIMENSION, 0.0);
-				vector<double> J_int_vertex(info->DIMENSION, 0.0);
-				for (int k = 0; k < info->DIMENSION; k++)
-					for (int l = 0; l < info->DIMENSION; l++)
-					{
-						J_int[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad[l] * coef;
-						J_int_vertex[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad_vertex[l] * coef_vertex;
-					}
-
-				for (int k = 0; k < info->DIMENSION; k++)
+				// 領域ごとに J を積算
+				for (size_t d = 0; d < nd_r; d++)
 				{
-					double val = J_int[k] * current_jp.normal[index_J][k];
-					local_J_val[current_sub_ele.jp_list_index][index_J] += val;
+					if (r_idx >= current_J_list.r_domain_n[d]) // この領域の外側
+						continue;
 
-					double val_vertex = J_int_vertex[k] * J_sampling_points[index_J_vertex].normal[k];
-					local_J_val_vertex[index_J_vertex] += val_vertex;
+					const vector<double> &q_grad_d = q_grad_list[d];
+					const vector<double> &q_grad_vertex_d = q_grad_vertex_list[d];
+
+					vector<double> J_int(info->DIMENSION, 0.0);
+					vector<double> J_int_vertex(info->DIMENSION, 0.0);
+					for (int k = 0; k < info->DIMENSION; k++)
+						for (int l = 0; l < info->DIMENSION; l++)
+						{
+							J_int[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad_d[l] * coef;
+							J_int_vertex[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad_vertex_d[l] * coef_vertex;
+						}
+
+					for (int k = 0; k < info->DIMENSION; k++)
+					{
+						double val = J_int[k] * current_jp.normal[index_J][k];
+						local_J_val_r[d][current_sub_ele.jp_list_index][index_J] += val;
+
+						double val_vertex = J_int_vertex[k] * J_sampling_points[index_J_vertex].normal[k];
+						local_J_val_vertex_r[d][index_J_vertex] += val_vertex;
+					}
 				}
+
+				// 相互積分法 (INTERACTION_INTEGRAL_METHOD) は最大の積分領域のみで計算する
+				#if defined(INTERACTION_INTEGRAL_METHOD)
+				const vector<double> &q_grad = q_grad_list.back();
+				#endif
 
 				// interaction integral method
 				#if defined(INTERACTION_INTEGRAL_METHOD)
@@ -1608,11 +1681,14 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 		}
 		#pragma omp critical (J_val_merge_lock)
 		{
-			for (size_t i = 0; i < jp_list.size(); i++)
-				for (size_t j = 0; j < jp_list[i].J_val.size(); j++)
-					jp_list[i].J_val[j] += local_J_val[i][j];
-			for (size_t i = 0; i < local_J_val_vertex.size(); i++)
-				J_sampling_points[i].J_val += local_J_val_vertex[i];
+			for (size_t d = 0; d < nd_r; d++)
+			{
+				for (size_t i = 0; i < jp_list.size(); i++)
+					for (size_t j = 0; j < jp_list[i].J_val_r[d].size(); j++)
+						jp_list[i].J_val_r[d][j] += local_J_val_r[d][i][j];
+				for (size_t i = 0; i < local_J_val_vertex_r[d].size(); i++)
+					J_sampling_points[i].J_val_r[d] += local_J_val_vertex_r[d][i];
+			}
 			
 			#if defined(INTERACTION_INTEGRAL_METHOD)
 			for (size_t i = 0; i < jp_list.size(); i++)
@@ -1622,6 +1698,13 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 			#endif
 		}
 	}
+
+	// J_val / J_sampling_points.J_val は最大の積分領域の値とする (従来の出力・参照との互換)
+	for (size_t i = 0; i < jp_list.size(); i++)
+		for (size_t j = 0; j < jp_list[i].J_val.size(); j++)
+			jp_list[i].J_val[j] = jp_list[i].J_val_r.back()[j];
+	for (size_t i = 0; i < J_sampling_points.size(); i++)
+		J_sampling_points[i].J_val = J_sampling_points[i].J_val_r.back();
 }
 
 
@@ -1726,7 +1809,14 @@ void vector_normalize(double *vec, int dim)
 	}
 }
 
+// 従来の関数: xi 方向は最大の積分領域 (パッチ全体)
 void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info)
+{
+	calc_q_gradient_r(e, tilde_coord, line, face, J_list, q_grad, face_for_vertex, q_grad_vertex, info, -1);
+}
+
+// r_n: 積分領域の xi (r_dir) 方向の要素数 (先頭 = き裂前縁側から数える)。r_n <= 0 のときはパッチ全体
+void calc_q_gradient_r(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info, int r_n)
 {
 	int r_dir = J_list.r_dir;
 	int crack_dir = J_list.crack_dir;
@@ -1760,7 +1850,9 @@ void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_l
 	// r_coord
 	int ele_n_r_dir = info->No_Control_point[patch * info->DIMENSION + r_dir] - info->Order[patch * info->DIMENSION + r_dir];
 	r_coord[0] = knot_ptr_r_dir[0];
-	r_coord[1] = knot_ptr_r_dir[ele_n_r_dir];
+	// 積分領域の xi 方向の外縁 (ここで q = 0)。r_n 要素分
+	const int r_n_domain = (r_n > 0) ? r_n : ele_n_r_dir;
+	r_coord[1] = knot_ptr_r_dir[r_n_domain];
 
 	// crack_coord
 	// cout << "tilde_coord[crack_dir]: " << tilde_coord[crack_dir] << endl;
