@@ -202,6 +202,7 @@ void normal_vector(J_info &J, double *para, int e, J_point_info &nl, vector<vect
 bool calc_normalized_cross(double *cross, double *a, double *b);
 void vector_normalize(double *vec, int dim);
 void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info);
+void calc_q_gradient_r(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info, int r_n);
 void calc_q_gradient_square_patch(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info);
 void make_virtual_crack_extension_area(J_point_info &jp, J_info &J, size_t line, int e_on_curve, information *info);
 void make_virtual_crack_extension_area_by_exact_derivertive(J_point_info &jp, J_info &J, size_t line, int e_on_curve, const int sub_gp_n_1d, information *info);

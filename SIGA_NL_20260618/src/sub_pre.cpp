@@ -128,6 +128,14 @@ void Allocation(const int num, information *info)
 		// fictitous
 		info->c.FICT_COEF                     = any_cast<double>(info->c.data_vec[26]);
 
+		// J-integral: xi-direction integral domains
+		if (info->c.data_vec.size() > 27)
+			info->c.XI_MAX_ONLY                   = any_cast<int>   (info->c.data_vec[27]);
+		if (info->c.data_vec.size() > 28)
+			info->c.XI_ELE_FIRST                  = any_cast<int>   (info->c.data_vec[28]);
+		if (info->c.data_vec.size() > 29)
+			info->c.XI_ELE_LAST                   = any_cast<int>   (info->c.data_vec[29]);
+
 		info->Total_Knot_to_mesh = (int *)calloc((Total_mesh + 1), sizeof(int));
 		info->Total_Patch_on_mesh = (int *)malloc(sizeof(int) * (Total_mesh));			  // 各メッシュ上のパッチ数
 		info->Total_Patch_to_mesh = (int *)calloc((Total_mesh + 1), sizeof(int));		  // メッシュまでのパッチ数（メッシュ内のパッチ数は含まない）

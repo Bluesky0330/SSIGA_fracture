@@ -55,6 +55,11 @@ public:
 	int MODE_EX;
 	int MAX_OCTREE_N;
 	int SKIP_J;
+
+	// J-integral: xi-direction integral domains (optional entries at the end of constant.ini)
+	int XI_MAX_ONLY = 1;  // 1: only the largest domain (whole patch in xi) / 0: domains XI_ELE_FIRST..XI_ELE_LAST
+	int XI_ELE_FIRST = 1; // first domain size (number of elements in xi counted from the crack front)
+	int XI_ELE_LAST = 5;  // last domain size
 	int DM;
 	int NG;
 	int NG_EXTEND;
@@ -578,9 +583,14 @@ public:
 	int sub_n;
 	vector<vector<int>> e_list;
 
-	int quadrant;
+	int quadrant = 1;
+
+	// xi (r_dir) direction integral domains: number of elements counted from the crack front
+	vector<int> r_domain_n;
 
 	J_info(int patch, int dir1, int dir2, int normal_info_num1, int sub_n1) : p(patch), crack_dir(dir1), r_dir(dir2), normal_info_num(normal_info_num1), sub_n(sub_n1) {}
+
+	void set_r_domain(bool max_only, int first, int last, information *info);
 };
 
 
@@ -594,6 +604,7 @@ public:
 	vector<vector<double>> coord;
 	vector<vector<double>> normal;
 	vector<double> J_val;
+	vector<vector<double>> J_val_r; // [domain index][point index]
 	vector<double> J_integral_area;
 
 	vector<double> delta_arc_length;
@@ -629,6 +640,7 @@ public:
     vector<double> coord;
     vector<double> normal;
     double J_val;
+    vector<double> J_val_r; // [domain index]
     double J_integral_area;
 
 	// for vertex identification

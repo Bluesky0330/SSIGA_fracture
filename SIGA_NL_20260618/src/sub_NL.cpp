@@ -9417,7 +9417,39 @@ bool get_info_J(vector<J_point_info> &jp_list, vector<J_info> &J_list, informati
 
 	#endif
 
+	// ---------------------------------------------------------------------
+	// xi (r_dir) direction integral domains
+	//   XI_MAX_ONLY != 0 : only the largest domain (all elements in xi). FIRST/LAST are ignored
+	//   XI_MAX_ONLY == 0 : domains of XI_ELE_FIRST .. XI_ELE_LAST elements (1-based, counted
+	//                      from the crack front, both ends included), grown one element at a time
+	//   (set in constant.ini, read by Allocation() in sub_pre.cpp)
+	// ---------------------------------------------------------------------
+	{
+		const bool R_MAX_ONLY = (info->c.XI_MAX_ONLY != 0);
+		const int R_ELE_FIRST = info->c.XI_ELE_FIRST;
+		const int R_ELE_LAST = info->c.XI_ELE_LAST;
+
+		for (size_t i = 0; i < J_list.size(); i++)
+			J_list[i].set_r_domain(R_MAX_ONLY, R_ELE_FIRST, R_ELE_LAST, info);
+	}
+
 	return true;
+}
+
+
+// element index in r_dir counted from the crack front (0-based)
+// (the square patch with quadrant 2 has a reversed r_dir; the other patches use ENC as it is)
+int r_domain_index(J_info &J, int e, information *info)
+{
+	const int enc = info->ENC[e * info->DIMENSION + J.r_dir];
+	#ifdef SQUARE_PATCH
+	if (J.quadrant == 2)
+	{
+		const int n_total = info->No_Control_point[J.p * info->DIMENSION + J.r_dir] - info->Order[J.p * info->DIMENSION + J.r_dir];
+		return n_total - 1 - enc;
+	}
+	#endif
+	return enc;
 }
 
 
@@ -9484,9 +9516,17 @@ void calc_J(information *info)
 			int size = info->No_Control_point[current_p * info->DIMENSION + dir] - info->Order[current_p * info->DIMENSION + dir];
 			J_list[i].e_list.resize(size);
 	
+			// largest xi-direction integral domain (number of elements)
+			if (J_list[i].r_domain_n.empty())
+				J_list[i].set_r_domain(true, 1, 1, info);
+			const int r_n_max = J_list[i].r_domain_n.back();
+
 			for (int j = 0; j < ele_n; j++)
 			{
 				int e = j + current_e;
+				// elements outside of the largest domain are not used
+				if (r_domain_index(J_list[i], e, info) >= r_n_max)
+					continue;
 				int enc = info->ENC[e * info->DIMENSION + J_list[i].crack_dir];
 				J_list[i].e_list[enc].emplace_back(e);
 			}
@@ -9859,6 +9899,48 @@ void calc_J(information *info)
 	}
 	cout << "\033[0m";
 	# endif
+
+	// output for each xi-direction integral domain (only when several domains are calculated)
+	// along the crack front: vertex -> center -> vertex -> center ... (a vertex shared with the next jp_list is output once)
+	// J is multiplied by 2 (symmetric) as in the outputs above
+	if (J_list[0].r_domain_n.size() > 1)
+	{
+		const double E_prime_d = E / (1.0 - nu * nu);
+		auto output_row = [&](const char *type, long id1, long id2, const double *xy, double J_half, int r_ele_n)
+		{
+			double J = 2.0 * J_half; // symmetric
+			double K = sqrt(E_prime_d * J);
+			double theta_deg = atan2(xy[1] / circle_r[1], xy[0] / circle_r[0]) * 180.0 / M_PI;
+			printf("r_ele_n: %d %s %ld %ld (x,y,theta,K,J): %.15e %.15e %.15e %.15e %.15e\n", r_ele_n, type, id1, id2, xy[0], xy[1], theta_deg, K, J);
+		};
+
+		printf("r_ele_n type id1 id2 (x,y,theta,K,J)  [vertex: id1 = vertex no., id2 = -1 / center: id1 = jp_list no., id2 = section]\n");
+		for (size_t d = 0; d < J_list[0].r_domain_n.size(); d++)
+		{
+			const int r_ele_n = J_list[0].r_domain_n[d];
+			vector<bool> vertex_done(J_sampling_points.size(), false);
+
+			auto output_vertex = [&](int v)
+			{
+				if (vertex_done[v])
+					return;
+				vertex_done[v] = true;
+				output_row("vertex", v, -1, J_sampling_points[v].coord.data(), J_sampling_points[v].J_val_r[d], r_ele_n);
+			};
+
+			for (size_t i = 0; i < jp_list.size(); i++)
+			{
+				const vector<int> &vc = vertex_connectivity[i];
+				for (size_t j = 0; j < jp_list[i].J_val_r[d].size(); j++)
+				{
+					output_vertex(vc[j]); // vertex at the start of the section
+					output_row("center", i, j, jp_list[i].coord[j].data(), jp_list[i].J_val_r[d][j], r_ele_n);
+					output_vertex(vc[j + 1]); // vertex at the end of the section
+				}
+			}
+		}
+		printf("\n");
+	}
 
 	// debug vtk output by using debug_J
 	#if 0
@@ -10674,6 +10756,17 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 	for (size_t i = 0; i < jp_list.size(); i++)
 		for (size_t j = 0; j < jp_list[i].J_val.size(); j++)
 			jp_list[i].J_val[j] = 0.0;
+
+	// number of xi-direction integral domains (common for all J_list)
+	const size_t nd_r = J_list[0].r_domain_n.size();
+	for (size_t i = 0; i < jp_list.size(); i++)
+	{
+		jp_list[i].J_val_r.resize(nd_r);
+		for (size_t d = 0; d < nd_r; d++)
+			jp_list[i].J_val_r[d].assign(jp_list[i].J_val.size(), 0.0);
+	}
+	for (size_t i = 0; i < J_sampling_points.size(); i++)
+		J_sampling_points[i].J_val_r.assign(nd_r, 0.0);
 	
 	// init IIM_K_val
 	#if defined(INTERACTION_INTEGRAL_METHOD)
@@ -10685,13 +10778,14 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 
 	#pragma omp parallel
 	{
-		// cache J_val
-		vector<vector<double>> local_J_val(jp_list.size());
-		for (size_t i = 0; i < jp_list.size(); i++)
-			local_J_val[i].resize(jp_list[i].J_val.size(), 0.0);
+		// cache J_val: [domain index][jp_list index][index_J]
+		vector<vector<vector<double>>> local_J_val_r(nd_r, vector<vector<double>>(jp_list.size()));
+		for (size_t d = 0; d < nd_r; d++)
+			for (size_t i = 0; i < jp_list.size(); i++)
+				local_J_val_r[d][i].resize(jp_list[i].J_val.size(), 0.0);
 
-		// cache J_sampling_points
-		vector<double> local_J_val_vertex(J_sampling_points.size(), 0.0);
+		// cache J_sampling_points: [domain index][vertex index]
+		vector<vector<double>> local_J_val_vertex_r(nd_r, vector<double>(J_sampling_points.size(), 0.0));
 
 		// cache IIM_K_val
 		#if defined(INTERACTION_INTEGRAL_METHOD)
@@ -10713,6 +10807,9 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 			double delta = 1.0 / (static_cast<double>(current_J_list.sub_n * face_n));
 
 			int index_J_vertex = current_sub_ele.vertex_connectivity_index;
+
+			// element index in r_dir counted from the crack front (0-based)
+			const int r_idx = r_domain_index(current_J_list, e, info);
 
 			for (int j = 0; j < current_sub_ele.gp_num; j++)
 			{
@@ -10842,22 +10939,11 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 				double W = current_sub_ele.previous_W[j];
 
 				// (∂q/∂x_i) = ∂q/∂ξ * ∂ξ/∂x_i
-				vector<double> q_grad(info->DIMENSION, 0.0);
-				vector<double> q_xitildei(info->DIMENSION, 0.0);
 				vector<double> a_inv(info->DIMENSION * info->DIMENSION, 0.0);
-				
-				vector<double> q_grad_vertex(info->DIMENSION, 0.0);
-				vector<double> q_xitildei_vertex(info->DIMENSION, 0.0);
 	
 				vector<double> xi_xitilde(info->DIMENSION * info->DIMENSION, 0.0);
 				for (int k = 0; k < info->DIMENSION; k++)
 					xi_xitilde[k] = dShapeFunc_from_paren(k, e, info);
-
-				#ifndef SQUARE_PATCH
-				calc_q_gradient(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info);
-				#else
-				calc_q_gradient_square_patch(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info);
-				#endif
 
 				double jac = Make_a_q(e, para_ptr, a_inv.data(), info, current_J_list.crack_dir, delta, true);
 				Make_a_q(e, para_ptr, a_inv.data(), info, current_J_list.crack_dir, 0.0, false);
@@ -10865,12 +10951,31 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 				vector<double> coef_vec(info->DIMENSION, 1.0);
 				coef_vec[current_J_list.crack_dir] = delta;
 	
-				for (int k = 0; k < info->DIMENSION; k++)
-					for (int l = 0; l < info->DIMENSION; l++)
-					{
-						q_grad[k] += q_xitildei[l] * a_inv[l * info->DIMENSION + k];
-						q_grad_vertex[k] += q_xitildei_vertex[l] * a_inv[l * info->DIMENSION + k];
-					}
+				// gradient of q for each xi-direction integral domain (a_inv and jac do not depend on the domain)
+				vector<vector<double>> q_grad_list(nd_r, vector<double>(info->DIMENSION, 0.0));
+				vector<vector<double>> q_grad_vertex_list(nd_r, vector<double>(info->DIMENSION, 0.0));
+				for (size_t d = 0; d < nd_r; d++)
+				{
+					const int r_n = current_J_list.r_domain_n[d];
+					if (r_idx >= r_n) // outside of this domain (q = 0)
+						continue;
+
+					vector<double> q_xitildei(info->DIMENSION, 0.0);
+					vector<double> q_xitildei_vertex(info->DIMENSION, 0.0);
+
+					#ifndef SQUARE_PATCH
+					calc_q_gradient_r(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info, r_n);
+					#else
+					calc_q_gradient_square_patch_r(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info, r_n);
+					#endif
+
+					for (int k = 0; k < info->DIMENSION; k++)
+						for (int l = 0; l < info->DIMENSION; l++)
+						{
+							q_grad_list[d][k] += q_xitildei[l] * a_inv[l * info->DIMENSION + k];
+							q_grad_vertex_list[d][k] += q_xitildei_vertex[l] * a_inv[l * info->DIMENSION + k];
+						}
+				}
 	
 				double coef = current_sub_ele.w[j] * jac / J_integral_area[index_J];
 				double coef_vertex = current_sub_ele.w[j] * jac / J_sampling_points[index_J_vertex].J_integral_area;
@@ -10902,26 +11007,36 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 							// stress_disp_grad[l * info->DIMENSION + k] += stress_tensor[k * info->DIMENSION + m] * disp_grad[m * info->DIMENSION + l];
 						}
 
-				vector<double> J_int(info->DIMENSION, 0.0);
-				vector<double> J_int_vertex(info->DIMENSION, 0.0);
-				for (int k = 0; k < info->DIMENSION; k++)
-					for (int l = 0; l < info->DIMENSION; l++)
-					{
-						// 変更前
-						// J_int[k] += (stress_disp_grad[k * info->DIMENSION + l] - W_I[k * info->DIMENSION + l]) * q_grad[l] * coef;
-
-						// 変更後（正しい？）
-						J_int[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad[l] * coef;
-						J_int_vertex[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad_vertex[l] * coef_vertex;
-					}
-
-				for (int k = 0; k < info->DIMENSION; k++)
+				// accumulate J for each xi-direction integral domain
+				for (size_t d = 0; d < nd_r; d++)
 				{
-					double val = J_int[k] * normal[index_J][k];
-					local_J_val[current_sub_ele.jp_list_index][index_J] += val;
+					if (r_idx >= current_J_list.r_domain_n[d]) // outside of this domain
+						continue;
 
-					double val_vertex = J_int_vertex[k] * J_sampling_points[index_J_vertex].normal[k];
-					local_J_val_vertex[index_J_vertex] += val_vertex;
+					const vector<double> &q_grad_d = q_grad_list[d];
+					const vector<double> &q_grad_vertex_d = q_grad_vertex_list[d];
+
+					vector<double> J_int(info->DIMENSION, 0.0);
+					vector<double> J_int_vertex(info->DIMENSION, 0.0);
+					for (int k = 0; k < info->DIMENSION; k++)
+						for (int l = 0; l < info->DIMENSION; l++)
+						{
+							// 変更前
+							// J_int[k] += (stress_disp_grad[k * info->DIMENSION + l] - W_I[k * info->DIMENSION + l]) * q_grad[l] * coef;
+
+							// 変更後（正しい？）
+							J_int[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad_d[l] * coef;
+							J_int_vertex[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad_vertex_d[l] * coef_vertex;
+						}
+
+					for (int k = 0; k < info->DIMENSION; k++)
+					{
+						double val = J_int[k] * normal[index_J][k];
+						local_J_val_r[d][current_sub_ele.jp_list_index][index_J] += val;
+
+						double val_vertex = J_int_vertex[k] * J_sampling_points[index_J_vertex].normal[k];
+						local_J_val_vertex_r[d][index_J_vertex] += val_vertex;
+					}
 				}
 
 				// interaction integral method
@@ -11003,12 +11118,15 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 
 		#pragma omp critical (J_val_merge_lock)
 		{
-			for (size_t i = 0; i < jp_list.size(); i++)
-				for (size_t j = 0; j < jp_list[i].J_val.size(); j++)
-					jp_list[i].J_val[j] += local_J_val[i][j];
+			for (size_t d = 0; d < nd_r; d++)
+			{
+				for (size_t i = 0; i < jp_list.size(); i++)
+					for (size_t j = 0; j < jp_list[i].J_val_r[d].size(); j++)
+						jp_list[i].J_val_r[d][j] += local_J_val_r[d][i][j];
 
-			for (size_t i = 0; i < local_J_val_vertex.size(); i++)
-				J_sampling_points[i].J_val += local_J_val_vertex[i];
+				for (size_t i = 0; i < local_J_val_vertex_r[d].size(); i++)
+					J_sampling_points[i].J_val_r[d] += local_J_val_vertex_r[d][i];
+			}
 
 			#if defined(INTERACTION_INTEGRAL_METHOD)
 			for (size_t i = 0; i < jp_list.size(); i++)
@@ -11018,6 +11136,13 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 			#endif
 		}
 	}
+
+	// J_val / J_sampling_points.J_val = values of the largest xi-direction domain (compatible with the existing outputs)
+	for (size_t i = 0; i < jp_list.size(); i++)
+		for (size_t j = 0; j < jp_list[i].J_val.size(); j++)
+			jp_list[i].J_val[j] = jp_list[i].J_val_r.back()[j];
+	for (size_t i = 0; i < J_sampling_points.size(); i++)
+		J_sampling_points[i].J_val = J_sampling_points[i].J_val_r.back();
 }
 
 
@@ -11123,7 +11248,15 @@ void vector_normalize(double *vec, int dim)
 }
 
 
+// xi direction: largest integral domain (whole patch)
 void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info)
+{
+	calc_q_gradient_r(e, tilde_coord, line, face, J_list, q_grad, face_for_vertex, q_grad_vertex, info, -1);
+}
+
+
+// r_n: number of elements of the integral domain in xi (r_dir), counted from the crack front. r_n <= 0: whole patch
+void calc_q_gradient_r(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info, int r_n)
 {
 	int r_dir = J_list.r_dir;
 	int crack_dir = J_list.crack_dir;
@@ -11156,9 +11289,9 @@ void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_l
 
 	// r_coord
 	int ele_n_r_dir = info->No_Control_point[patch * info->DIMENSION + r_dir] - info->Order[patch * info->DIMENSION + r_dir];
-	int r_domain_n = 3; // r_domain_n <= 0 で　knot_ptr_r_dir[ele_n_r_dir]
+	const int r_domain_n = (r_n > 0) ? r_n : ele_n_r_dir;
 	r_coord[0] = knot_ptr_r_dir[0];
-	r_coord[1] = (r_domain_n > 0) ? knot_ptr_r_dir[r_domain_n] : knot_ptr_r_dir[ele_n_r_dir];
+	r_coord[1] = knot_ptr_r_dir[r_domain_n];
 
 	// crack_coord
 	// cout << "tilde_coord[crack_dir]: " << tilde_coord[crack_dir] << endl;
@@ -11185,7 +11318,7 @@ void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_l
 		q_grad[i] = 0.0;
 
 	// r direction
-	if (current_knot_r_dir > r_domain_n && r_domain_n > 0) // out of r_domain_n, set q_grad to 0
+	if (current_knot_r_dir >= r_domain_n) // element index is 0-based: outside of the domain, set q_grad to 0
 	{
 		q_grad[r_dir] = 0.0;
 		q_grad[crack_dir] = 0.0;

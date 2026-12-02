@@ -607,7 +607,7 @@ void Calc_on_Gauss_Point(information *info)
 	if (fp_pc)
 	    fclose(fp_pc);
 
-	# if 0
+	# if 1
 	FILE *fp_energy;
 	fp_energy = tmpfile();
 	if (fp_energy == NULL)

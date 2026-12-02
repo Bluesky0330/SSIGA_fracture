@@ -322,6 +322,8 @@ void J_point_info::init(J_info &J, information *info)
 	coord.resize(size, vector<double>(info->DIMENSION, 0.0));
 	normal.resize(size, vector<double>(info->DIMENSION, 0.0));
 	J_val.resize(size, 0.0);
+	J_val_r.clear();
+	J_val_r.resize(J.r_domain_n.size(), vector<double>(size, 0.0));
 	J_integral_area.resize(size, 0.0);
 	delta_arc_length.resize(size, 0.0);
 	delta_arc_length_at_half_para.resize(size, 0.0);
@@ -336,6 +338,31 @@ void J_point_info::init(J_info &J, information *info)
 	e_on_curve.resize(J.e_list.size());
 	sub_n = J.sub_n;
 }
+
+
+// set xi-direction integral domains
+//   max_only = true : only the largest domain (all elements in xi), first/last are ignored
+//   max_only = false: domains of first..last elements (1-based, counted from the crack front)
+void J_info::set_r_domain(bool max_only, int first, int last, information *info)
+{
+	const int n_total = info->No_Control_point[p * info->DIMENSION + r_dir] - info->Order[p * info->DIMENSION + r_dir];
+
+	r_domain_n.clear();
+	if (max_only)
+	{
+		r_domain_n.emplace_back(n_total);
+		return;
+	}
+
+	if (first < 1 || last < first || last > n_total)
+	{
+		cerr << "Error: invalid xi-direction element range (first = " << first << ", last = " << last << ", number of elements in patch " << p << " = " << n_total << ")" << endl;
+		exit(1);
+	}
+	for (int n = first; n <= last; n++)
+		r_domain_n.emplace_back(n);
+}
+
 
 
 void sub_ele_J::init(information *info)

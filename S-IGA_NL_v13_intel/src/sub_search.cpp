@@ -988,7 +988,8 @@ bool search3D(target_domain &td_base, target_domain &td, information *info)
 bool search3D_face_and_face(target_domain &td_base, target_domain &td, information *info)
 {
 	// constexpr int max_itr = 20;
-	constexpr int max_itr = 30;
+	// constexpr int max_itr = 30;
+	constexpr int max_itr = 60;
 	constexpr int face_n = 6;
 
 	vector<double> R_base(MAX_NO_CP_ON_ELEMENT);
@@ -1104,7 +1105,7 @@ bool search3D_face_and_face(target_domain &td_base, target_domain &td, informati
 				}
 
 				// modify JJ for stability
-				double lambda = 1.0e-6 * std::max(JJ[0], std::max(JJ[5], std::max(JJ[10], JJ[15])));
+				double lambda = 1.0e-8 * std::max(JJ[0], std::max(JJ[5], std::max(JJ[10], JJ[15])));
 				for (int l = 0; l < 4; l++)
 					if (!fixed[l])
 						JJ[l * 4 + l] += lambda;
