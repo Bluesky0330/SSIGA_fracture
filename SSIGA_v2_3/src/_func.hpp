@@ -14,9 +14,11 @@ void Get_Option(const char *s, vector<string> &opt_files);
 void Allocation(const int num, information *info);
 void Global_var(const int num, information *info);
 // Get input file data
+bool is_SSIGA(const information *info);
 void Get_Input_1(int tm, const char *filename, information *info);
 void Get_Input_2(int tm, const char *filename, information *info);
 void Make_INC(information *info);
+void Make_INC_for_local_geometric(information *info);
 #if 0
 // Distributed Load
 void Setting_Dist_Load_2D(int mesh_n, int iPatch, int iCoord, double val_Coord, double *Range_Coord, int type_load, double *Coeff_Dist_Load, information *info);
@@ -29,6 +31,10 @@ void setDistLoad(int current_mesh, int patch, int coord_i, int coord_j, double t
 // search element
 int ele_check(int patch_n, double *para_coord, information *info);
 void tilde_coord(double *xi_tilde, double *xi, int patch_num, int ele_num, information *info);
+void geo_tilde_coord(double *xi_tilde, double *xi, int patch_num, int ele_num, information *info);
+int geo_ele_check(int patch_n, double *para_coord, information *info);
+void trans_ele_patch_coord(double *xi_patch, const double *xi_elem, int patch_num, int ele_num, information *info);
+void geo_trans_ele_patch_coord(double *xi_patch, const double *xi_elem, int patch_num, int ele_num, information *info);
 void sort(int total, int *element_n_point);
 // gauss points
 void Make_gauss_array(information *info);
@@ -46,6 +52,7 @@ void Make_coupled_K_EL_locbase(int El_No_loc, int El_No_glo, double *coupled_K_E
 void Make_coupled_K_EL_octree_locbase(subcell &subcell_loc, int El_No_glo, double *coupled_K_EL, information *info);
 void Make_coupled_K_EL_globase(int El_No_loc, int El_No_glo, double *coupled_K_EL, information *info);
 double Make_B_Matrix_anypoint(int El_No, double *B, double *Local_coord, information *info);
+double Make_B_Matrix_anypoint_for_SSIGA(int El_No, double *B, double *Local_coord, information *info);
 double Make_octree_B_Matrix_anypoint(double one_over_sub_1D,int El_No, double *B, double *Local_coord, information *info);
 void BDBJ(int KIEL_SIZE, double *B, double J, double *K_EL, information *info);
 void coupled_BDBJ(int KIEL_SIZE_glo, int KIEL_SIZE_loc, double *B, double *BG, double J, double *K_EL, information *info);
@@ -113,6 +120,7 @@ void Update_disp_increment(double delta_factor, information *info);
 
 // Make B
 double Make_B_component_small_strain(int ele, double *para, double *out_B_component, information *info);
+double Make_B_component_small_strain_for_SSIGA(int ele, double *para, double *out_B_component, information *info);
 double Make_B_component(int ele, double *para, bool isOverlay, int opp_ele, double *opp_para, double *out_B_component, information *info);
 double Make_B_component(int ele, double *para, bool isOverlay, int opp_ele, double *opp_para, double *out_B_component, vector<double> &R, vector<double> &dR, information *info);
 double Make_a_q(int ele, double *para, double *a_inv_T, information *info, int crack_dir, double delta, bool coef_flag);
@@ -259,16 +267,26 @@ int duplicate(int total_n, int *array);
 // Shape Function
 double Shape_func(int I_No, double *Local_coord, int El_No, information *info);
 void ShapeFunc_from_paren(double *Position_Data_param, double *Local_coord, int j, int e, information *info);
+void Geo_ShapeFunc_from_paren(double *Position_Data_param, double *Local_coord, int j, int e, information *info);
 void ShapeFunction1D(double *Position_Data_param, int j, int e, double *Shape, double *dShape, int select_deriv, information *info);
 double dShape_func(int I_No, int xez, double *Local_coord, int El_No, information *info);
 void NURBS_deriv_2D(double *Local_coord, int El_No, double *dShape_func1, double *dShape_func2, information *info);
 void NURBS_deriv_3D(double *Local_coord, int El_No, double *dShape_func1, double *dShape_func2, double *dShape_func3, information *info);
 double dShapeFunc_from_paren(int j, int e, information *info);
+double Geo_dShapeFunc_from_paren(int j, int e, information *info);
 void shape_function_1D(double knot, int dim, int e, double *Shape, information *info);
 void shape_function_1D(double knot, int dim, int e, double *Shape, double *dShape, information *info);
+void Geo_Shape_Function_1D(double knot, int dim, int e, double *Shape, information *info);
+void Geo_Shape_Function_1D(double knot, int dim, int e, double *Shape, double *dShape, information *info);
 void shape_and_dshape(double *R, double *Local_coord, int e, information *info);
 void shape_and_dshape(double *R, double *dR, double *Local_coord, int e, bool calc_dR_coef_flag, information *info);
+void geo_shape_and_dshape(double *R, double *Local_coord, int e, information *info);
+void geo_shape_and_dshape(double *R, double *dR, double *Local_coord, int e, bool calc_dR_coef_flag, information *info);
+void Bspline_shape_and_dshape(double *R, double *Local_coord, int e, information *info);
+void Bspline_shape_and_dshape(double *R, double *dR, double *Local_coord, int e, bool calc_dR_coef_flag, information *info);
 int calc_patch_parameter_coord(double *physical_coord, int patch_num, double *out_para_coord, information *info);
+int calc_global_patch_parameter_coord(double *local_para_coord, int patch_num, double *out_para_coord, information *info);
+int calc_local_patch_parameter_coord(double *global_para_coord, int patch_num, double *out_para_coord, information *info);
 bool check_nonfinite(double *vec, int size);
 bool is_value_finite_robust(double value);
 // Postprocessing
@@ -290,6 +308,7 @@ void Make_connectivity(information *info);
 void Search_ele_point_2D(const int &xi, const int &eta, const int &e_x_max, const int &e_y_max, int *p_x, int *p_y, int *e_x, int *e_y, int *point);
 void Search_ele_point_3D(const int &xi, const int &eta, const int &zeta, const int &e_x_max, const int &e_y_max, const int &e_z_max, int *p_x, int *p_y, int *p_z, int *e_x, int *e_y, int *e_z, int *point);
 void Init_viewer_info(information *info);
+void Make_info_for_viewer_for_SSIGA(information *info);
 void Make_info_for_viewer(information *info);
 void Make_boundary_line(information *info);
 // J integral
@@ -310,11 +329,16 @@ void addInnerEle(vector<int> &eoi_e, vector<int> &enoi_e, target_domain &td_base
 template <typename T>
 void sortUniqueErase(std::vector<T> &vec);
 void physical_coord(const int e, double *para, double *out_coord, information *info);
+void geo_parameter_coord(const int e, double *para, double *out_coord, information *info);
+void physical_coord_for_SSIGA(const int e, const double *para, double *out_coord, double *out_glo_coord, information *info);
 void physical_coord_R(const int e, double *para, double *R, double *out_coord, information *info);
+void geo_parameter_coord_R(const int e_local, double *R_local, double *out_coord, information *info);
 void makeChildPosition(int *child_position, int i, int *parent_position, information *info);
 bool search2D(target_domain &td_base, target_domain &td, information *info);
+bool search2D_for_SSIGA(target_domain &td_base, target_domain &td, information *info);
 void setEdge2D(int edge_num, int *target_axis, double *para, target_domain &temp);
 bool search3D(target_domain &td_base, target_domain &td, information *info);
+bool search3D_for_SSIGA(target_domain &td_base, target_domain &td, information *info);
 bool search3D_face_and_face(target_domain &td_base, target_domain &td, information *info);
 void setEdge3D(int edge_or_face, int edge_or_face_num, int *target_axis, double *para, target_domain &temp);
 void elementConnectivity(information *info, vector<vector<int>> &ecn);

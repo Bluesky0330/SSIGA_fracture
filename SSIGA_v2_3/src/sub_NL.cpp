@@ -33,6 +33,12 @@ void NL_loop(information *info, char *option_file, char *global_file)
 		exit(1);
 	}
 
+	if (is_SSIGA(info) && info->c.ANALYSIS_MODE_1 == 1)
+	{
+		printf("SS-IGA is not implemented for finite deformation.\n");
+		exit(1);
+	}
+
 	// moment boundary condition
 	#if 0
 		Make_gauss_array(1, info);
@@ -2321,6 +2327,150 @@ double Make_B_component_small_strain(int ele, double *para, double *out_B_compon
 }
 
 
+double Make_B_component_small_strain_for_SSIGA((int ele, double *para, double *out_B_component, information *info))
+{
+	double J = 0.0;
+	double a_2x2[4], a_3x3[9];
+	double b_2x2[4], b_3x3[9];
+	double c_2x2[4], c_3x3[9];
+
+	// パラメータ座標再定義　(para_dispはローカル変位要素のパラメータ座標)
+	vector<double> para_geo(info->DIMENSION); // ローカル形状要素パラメータ座標
+	vector<double> para_glo(info->DIMENSION); // グローバル要素パラメータ座標
+
+	// 要素番号の取得と座標系の変換
+	int ele_geo = trans_local_para_to_local_geo_para(ele_disp, para_disp, para_geo.data(), info);
+	int ele_glo = trans_local_para_to_global_para(ele_disp, para_disp, para_glo.data(), info);
+
+	vector<double> R_disp(MAX_NO_CP_ON_ELEMENT);
+	vector<double> R_geo(MAX_NO_CP_ON_ELEMENT);
+	vector<double> R_glo(MAX_NO_CP_ON_ELEMENT);
+	vector<double> dR_disp(MAX_NO_CP_ON_ELEMENT * info->DIMENSION);
+	vector<double> dR_geo(MAX_NO_CP_ON_ELEMENT * info->DIMENSION);
+	vector<double> dR_glo(MAX_NO_CP_ON_ELEMENT * info->DIMENSION);
+
+	Bspline_shape_and_dshape(R_disp.data(), dR_disp.data(), para_disp, ele_disp, true, info);
+	geo_shape_and_dshape(R_geo.data(), dR_geo.data(), para_geo.data(), ele_geo, false, info);
+	shape_and_dshape(R_glo.data(), dR_glo.data(), para_glo.data(), ele_glo, false, info);
+
+	
+	// 変位要素空間の微分によって生じる定数
+	for (int i = 0; i < info->DIMENSION; i++)
+	{
+		double coef = dShapeFunc_from_paren(i, ele_disp, info);
+		for (int j = 0; j < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[ele_geo]]; j++)
+			dR_geo[j * info->DIMENSION + i] *= coef;
+	}
+
+	if (info->DIMENSION == 2)
+	{
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->DIMENSION; j++)
+			{
+				a_2x2[i * 2 + j] = 0.0;
+				for (int k = 0; k < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[ele_geo]]; k++)
+				{
+					int id = info->Geo_Controlpoint_of_Element[ele_geo * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + i;
+					a_2x2[i * 2 + j] += dR_geo[k * info->DIMENSION + j] * info->Geo_Node_Coordinate[id];
+				}
+			}
+		}
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->DIMENSION; j++)
+			{
+				b_2x2[i * 2 + j] = 0.0;
+				for (int k = 0; k < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_glo]]; k++)
+				{
+					int id = info->Controlpoint_of_Element[ele_glo * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + i;
+					b_2x2[i * 2 + j] += dR_glo[k * info->DIMENSION + j] * info->Node_Coordinate[id];
+				}
+			}
+		}
+        for (int i = 0; i < 2; i++)
+        {
+			for (int j = 0; j < 2; j++)
+            {
+				c_2x2[i * 2 + j] = 0.0;
+				for (int k = 0; k < 2; k++)
+                {
+                    c_2x2[i * 2 + j] += b_2x2[i * 2 + k] * a_2x2[k * 2 + j];
+                }
+            }
+        }
+
+		J = InverseMatrix_2x2(c_2x2);
+
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_disp]]; j++)
+			{
+				out_B_component[i * MAX_NO_CP_ON_ELEMENT + j] = 0.0;
+				for (int k = 0; k < info->DIMENSION; k++)
+					out_B_component[i * MAX_NO_CP_ON_ELEMENT + j] += c_2x2[k * 2 + i] * dR_disp[j * info->DIMENSION + k];
+			}
+		}
+
+		return J;
+	}
+	else if (info->DIMENSION == 3)
+	{
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->DIMENSION; j++)
+			{
+				a_3x3[i * 3 + j] = 0.0;
+				for (int k = 0; k < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[ele_geo]]; k++)
+				{
+					int id = info->Geo_Controlpoint_of_Element[ele_geo * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + i;
+					a_3x3[i * 3 + j] += dR_geo[k * info->DIMENSION + j] * info->Geo_Node_Coordinate[id];
+				}
+			}
+		}
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->DIMENSION; j++)
+			{
+				b_3x3[i * 3 + j] = 0.0;
+				for (int k = 0; k < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_glo]]; k++)
+				{
+					int id = info->Controlpoint_of_Element[ele_glo * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + i;
+					b_3x3[i * 3 + j] += dR_glo[k * info->DIMENSION + j] * info->Node_Coordinate[id];
+				}
+			}
+		}
+        for (int i = 0; i < 3; i++)
+        {
+			for (int j = 0; j < 3; j++)
+            {
+				c_3x3[i * 3 + j] = 0.0;
+				for (int k = 0; k < 3; k++)
+                {
+                    c_3x3[i * 3 + j] += b_3x3[i * 3 + k] * a_3x3[k * 3 + j];
+                }
+            }
+        }
+
+		J = InverseMatrix_3x3(c_3x3);
+
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_disp]]; j++)
+			{
+				out_B_component[i * MAX_NO_CP_ON_ELEMENT + j] = 0.0;
+				for (int k = 0; k < info->DIMENSION; k++)
+					out_B_component[i * MAX_NO_CP_ON_ELEMENT + j] += c_3x3[k * 3 + i] * dR_disp[j * info->DIMENSION + k];
+			}
+		}
+
+		return J;
+	}
+
+	return J;
+}
+
+
 double Make_B_component(int ele, double *para, bool isOverlay, int opp_ele, double *opp_para, double *out_B_component, information *info)
 {
 	double J = 0.0;
@@ -2959,7 +3109,9 @@ void Make_a_tilde_prime(int ele, double *para, double *a, information *info, int
 double Make_updated_jacobian(int ele, double *para, bool isOverlay, int opp_ele, double *opp_para, information *info)
 {
 	vector<double> b(info->DIMENSION * MAX_NO_CP_ON_ELEMENT);
-	double J = Make_B_component(ele, para, isOverlay, opp_ele, opp_para, b.data(), info);
+	double J;
+	if (!is_SSIGA(info)) J = Make_B_component(ele, para, isOverlay, opp_ele, opp_para, b.data(), info);
+	else				 J = Make_B_component_small_strain_for_SSIGA(ele, para, isOverlay, opp_ele, opp_para, b.data(), info);
 	return J;
 }
 
@@ -3139,8 +3291,11 @@ double Make_B_L_NL(int ele, double *para, bool isOverlay, int opp_ele, double *o
 
 double Make_B_Linear(int ele, double *para, bool isOverlay, int opp_ele, double *opp_para, double *out_BL, information *info)
 {
+	double J;
 	vector<double> b(info->DIMENSION * MAX_NO_CP_ON_ELEMENT);
-	double J = Make_B_component(ele, para, isOverlay, opp_ele, opp_para, b.data(), info);
+	if (!is_SSIGA(info)) J = Make_B_component(ele, para, isOverlay, opp_ele, opp_para, b.data(), info);
+	else				 J = Make_B_component_small_strain_for_SSIGA(ele, para, b.data(), info);
+
 	if (info->DIMENSION == 2)
 	{
 		for (int i = 0; i < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele]]; i++)
@@ -3361,8 +3516,11 @@ double Make_B_Nonlinear(int ele, double *para, bool isOverlay, int opp_ele, doub
 
 double Make_B_Linear_small_strain(int ele, double *para, double *out_BL, information *info)
 {
+	double J;
 	vector<double> b(info->DIMENSION * MAX_NO_CP_ON_ELEMENT);
-	double J = Make_B_component_small_strain(ele, para, b.data(), info);
+	if (!is_SSIGA(info)) J = Make_B_component_small_strain(ele, para, b.data(), info);
+	else 				 J = Make_B_component_small_strain_for_SSIGA(ele, para, b.data(), info);
+
 	if (info->DIMENSION == 2)
 	{
 		for (int i = 0; i < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele]]; i++)
@@ -5934,28 +6092,36 @@ double blendingFunction(const int e, const int p, double *para, information *tar
 				coord[j] += R[i] * target->Node_Coordinate[target->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + i] * (target->DIMENSION + 1) + j];
 
 		// search loc patch and calc loc knot
-		bool isFoundInside = false;
-		for (int i = target->Total_Patch_to_mesh[1]; i < target->Total_Patch_to_mesh[Total_mesh]; i++)
+		if (!is_SSIGA(target))
 		{
-			int itr_n = calc_patch_parameter_coord(coord, i, out_knot, target);
-			if (itr_n != ERROR)
+			bool isFoundInside = false;
+			for (int i = target->Total_Patch_to_mesh[1]; i < target->Total_Patch_to_mesh[Total_mesh]; i++)
 			{
-				isFoundInside = true;
+				int itr_n = calc_patch_parameter_coord(coord, i, out_knot, target);
+				if (itr_n != ERROR)
+				{
+					isFoundInside = true;
 
-				// substitute target_p
-				target_p = i;
-				break;
+					// substitute target_p
+					target_p = i;
+					break;
+				}
+			}
+			if (!isFoundInside)
+				return 1.0;
+
+			if (isGlobalAndLocalPatch)
+			{
+				if (isFoundInside)
+					return 0.0;
+				else if (!isFoundInside)
+					return 1.0;
 			}
 		}
-		if (!isFoundInside)
-			return 1.0;
-		
-		if (isGlobalAndLocalPatch)
+		else
 		{
-			if (isFoundInside)
-				return 0.0;
-			else if (!isFoundInside)
-				return 1.0;
+			// 未実装
+			exit(0);
 		}
 	}
 

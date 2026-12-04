@@ -25,17 +25,19 @@ int main(int argc, char **argv)
 	chrono::system_clock::time_point start[2], end[2];
 	start[0] = chrono::system_clock::now();
 	start[1] = chrono::system_clock::now();
+	
+	// memory allocation
+	Allocation(alloc_count++, &info);
 
-	// check arguments, IGA: input file = 1, S-IGA: input file > 1
+	// check arguments, IGA: input file = 1, S-IGA / SS-IGA: input file > 1
 	if (Total_mesh <= 0)
 		printf("Argument is missing\n\n");
 	else if (Total_mesh == 1)
 		printf("IGA carried out.(No local mesh)\n\n");
-	else if (Total_mesh >= 2)
+	else if (is_SSIGA(&info)) // local mesh is defined at natural coordinate of global mesh
+		printf("SS-IGA carried out.(%d local meshes)\n\n", Total_mesh - 1);
+	else
 		printf("S-IGA carried out.(%d local meshes)\n\n", Total_mesh - 1);
-
-	// memory allocation
-	Allocation(alloc_count++, &info);
 
 	// Read file 1st time
 	for (int i = 0; i < Total_mesh; i++)
@@ -57,6 +59,8 @@ int main(int argc, char **argv)
 	Allocation(alloc_count++, &info);
 
 	// INC 等の作成
+	if (is_SSIGA(&info))
+		Make_INC_for_local_geometric(&info);
 	Make_INC(&info);
 	printf("\nFinish Make INC\n\n");
 

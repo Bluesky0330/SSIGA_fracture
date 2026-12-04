@@ -1,11 +1,10 @@
 PROGRAM_NAME	= SIGA
 
-# INPUT_NAME := pwh_IGA
-INPUT_NAME := pwh_loc_32x32
+# INPUT_NAME := pwhv3_IGA
 # INPUT_NAME := pwh_loc_64x64
-# INPUT_NAME := pwh_loc_128x128
-# INPUT_NAME := pwh_loc_256x256
-# INPUT_NAME := pwh_loc_512x512
+INPUT_NAME := SCCHP_one_eighth_0.4_coarse
+# INPUT_NAME := SCCHP_one_eighth_0.4_fine
+# INPUT_NAME := SCCHP_one_eighth_0.4_coarse_inverse
 
 # 出力ディレクトリをインプット名から自動生成
 OUTPUT_DIR := output_$(INPUT_NAME)

@@ -42,6 +42,7 @@ public:
 	// general
 	int ANALYSIS_MODE_0;
 	int ANALYSIS_MODE_1;
+	int ANALYSIS_MODE_2;
 	int BASE_PATCH_SIGA;
 	int SOLVER;
 	int M_MODE;
@@ -247,6 +248,47 @@ public:
 	int ss_curve_num;
 	double *ss_curve_stress;
 	double *ss_curve_plastic_strain;
+
+	// for SSIGA 
+	int Global_local_patch; 					// ローカルパッチが属するグローバルパッチの番号
+	int Geo_real_Total_Element_on_mesh;
+	int Geo_real_Total_Element_to_mesh = 0;
+	int Geo_Total_patch_on_mesh;
+	int Geo_Total_patch_to_mesh = 0;			// ジオメトリ表現のためのメッシュは一個だけ
+	int Geo_Total_Element_on_mesh;
+	int Geo_Total_Element_to_mesh = 0;			// ジオメトリ表現のためのメッシュは一個だけ
+	int Geo_Total_Control_Point_on_mesh;
+	int Geo_Total_Control_Point_to_mesh = 0;	// ジオメトリ表現のためのメッシュは一個だけ
+	int Geo_Total_Knot_on_mesh;
+	int Geo_Total_Knot_to_mesh = 0;				// ジオメトリ表現のためのメッシュは一個だけ
+	int *Geo_Order;
+	int *Geo_No_knot;
+	int *Geo_No_Control_point;
+	int *Geo_No_Control_point_in_patch;
+	int *Geo_Total_Control_Point_to_patch;
+	int *Geo_Patch_Control_point;
+	double *Geo_Position_Knots;
+	int *Geo_No_Control_point_ON_ELEMENT;
+	int *Geo_Total_Knot_to_patch_dim;
+	int *Geo_Element_patch;
+	double *Geo_Node_Coordinate;
+	double *Control_Coord_x_geo;
+	double *Control_Coord_y_geo;
+	double *Control_Coord_z_geo;
+	double *Control_Weight_geo;
+	int *Geo_INC;
+	int *Geo_Controlpoint_of_Element;
+	int *Geo_Element_mesh;
+	int *Geo_line_No_real_element;
+	int *Geo_line_No_Total_element;
+	double *Geo_difference;
+	int *Geo_Total_element_all_ID;
+	int *Geo_ENC;
+	int *Geo_real_element_line;
+	int *Geo_real_element;
+	int *Geo_real_El_No_on_mesh;
+	int Geo_real_El_No_to_mesh = 0;
+	double *Geo_Equivalent_Nodal_Force;
 
 	// paraview
 	vector<vector<int>> Connectivity_all_ele;

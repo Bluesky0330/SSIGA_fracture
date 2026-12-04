@@ -16,7 +16,9 @@ void searchOverlappingEle(information *info)
 
 	// func ptr
 	// bool (*search)(target_domain &, target_domain &, information *) = (info->DIMENSION == 2) ? search2D : search3D; // old
-	bool (*search)(target_domain &, target_domain &, information *) = (info->DIMENSION == 2) ? search2D : search3D_face_and_face; // new
+	bool (*search)(target_domain &, target_domain &, information *);
+	if (is_SSIGA(info)) search = (info->DIMENSION == 2) ? search2D_for_SSIGA : search3D_for_SSIGA;
+	else                search = (info->DIMENSION == 2) ? search2D : search3D_face_and_face;
 
 	// make element connectivity
 	elementConnectivity(info, ecn);
@@ -250,147 +252,304 @@ void searchOverlappingEle(information *info)
 // search start element
 int setStartEle(const int e, information *info)
 {
-	// start coordinate
-	double para[MAX_DIMENSION] = {0.0};
-	double out_coord[MAX_DIMENSION] = {0.0};
-	double out_para[MAX_DIMENSION] = {0.0};
-	physical_coord(e, para, out_coord, info);
-
-	// search global point
-	int itr_n = 0, g_p = 0;
-	for (int i = 0; i < info->Total_Patch_to_mesh[1]; i++)
+	if (!is_SSIGA(info))
 	{
-		itr_n = calc_patch_parameter_coord(out_coord, i, out_para, info);
+		// start coordinate
+		double para[MAX_DIMENSION] = {0.0};
+		double out_coord[MAX_DIMENSION] = {0.0};
+		double out_para[MAX_DIMENSION] = {0.0};
+		physical_coord(e, para, out_coord, info);
+
+		// search global point
+		int itr_n = 0, g_p = 0;
+		for (int i = 0; i < info->Total_Patch_to_mesh[1]; i++)
+		{
+			itr_n = calc_patch_parameter_coord(out_coord, i, out_para, info);
+			if (itr_n != ERROR)
+			{
+				g_p = i;
+				break;
+			}
+		}
+
+		if (itr_n == ERROR)
+			return ERROR;
+
+		if (check_nonfinite(out_para, info->DIMENSION))
+			return ERROR;
+
+		return ele_check(g_p, out_para, info);
+	}
+	else
+	{
+		// start coordinate
+		double para[MAX_DIMENSION] = {0.0};
+		double out_coord[MAX_DIMENSION] = {0.0};
+		double out_para[MAX_DIMENSION] = {0.0};
+		int global_patch_num = info->Global_local_patch;
+		int local_patch_num = info->Element_patch[e];
+
+		// transform to patch parameter coordinate from element parameter coordinate
+		double para_patch[MAX_DIMENSION] = {0.0};
+		trans_ele_patch_coord(para_patch, para, local_patch_num, e, info);
+
+		// search local element and patch for geometry
+		int geo_patch_num = local_patch_num - info->Total_Patch_on_mesh[0];
+		int geo_e = geo_ele_check(geo_patch_num, para_patch, info);
+
+		// transform to element parameter coordinate from patch parameter coordinate
+		double para_ele[MAX_DIMENSION] = {0.0};
+		geo_tilde_coord(para_ele, para_patch, geo_patch_num, geo_e, info);
+
+		// physical coordinate
+    	geo_parameter_coord(geo_e, para_ele, out_coord, info);
+
+		// search global point
+		int itr_n = 0, g_p = 0;
+		itr_n = calc_global_patch_parameter_coord(out_coord, global_patch_num, out_para, info);
 		if (itr_n != ERROR)
 		{
-			g_p = i;
-			break;
+			g_p = info->Global_local_patch;
 		}
+
+		if (itr_n == ERROR){
+			return ERROR;
+		}
+
+		return ele_check(g_p, out_para, info);
 	}
-
-	if (itr_n == ERROR)
-		return ERROR;
-	
-	if (check_nonfinite(out_para, info->DIMENSION))
-		return ERROR;
-
-	return ele_check(g_p, out_para, info);
 }
 
 
 bool checkInner(target_domain &td_base, target_domain &td, information *info)
 {
-	// check inner
-	double vertex_para[MAX_DIMENSION] = {-1.0, -1.0, -1.0};
-	double out_coord[MAX_DIMENSION] = {0.0};
-	double out_para[MAX_DIMENSION] = {0.0};
-	physical_coord(td.e, vertex_para, out_coord, info);
-
-	// search local point
-	bool inner_flag = false;
-	int itr_n = 0;
-	for (int i = info->Total_Patch_to_mesh[1]; i < info->Total_Patch_to_mesh[Total_mesh]; i++)
+	if (!is_SSIGA(info))
 	{
-		itr_n = calc_patch_parameter_coord(out_coord, i, out_para, info);
-		if (itr_n != ERROR)
+		// check inner
+		double vertex_para[MAX_DIMENSION] = {-1.0, -1.0, -1.0};
+		double out_coord[MAX_DIMENSION] = {0.0};
+		double out_para[MAX_DIMENSION] = {0.0};
+		physical_coord(td.e, vertex_para, out_coord, info);
+	
+		// search local point
+		bool inner_flag = false;
+		int itr_n = 0;
+		for (int i = info->Total_Patch_to_mesh[1]; i < info->Total_Patch_to_mesh[Total_mesh]; i++)
 		{
-			if (info->Element_patch[td_base.e] != i)
-				return false;
-			inner_flag = true;
-			break;
+			itr_n = calc_patch_parameter_coord(out_coord, i, out_para, info);
+			if (itr_n != ERROR)
+			{
+				if (info->Element_patch[td_base.e] != i)
+					return false;
+				inner_flag = true;
+				break;
+			}
 		}
+	
+		// if vertex locates in local patch
+		if (inner_flag)
+			if (!checkPosition(td_base, out_para, info))
+				inner_flag = false;
+	
+		return inner_flag;
 	}
+	else
+	{
+		// check inner
+		double vertex_para[MAX_DIMENSION] = {-1.0, -1.0, -1.0};
+		double out_coord[MAX_DIMENSION] = {0.0};
+		double out_para[MAX_DIMENSION] = {0.0};
+		trans_ele_patch_coord(out_coord, vertex_para, info->Element_patch[td.e], td.e, info);
 
-	// if vertex locates in local patch
-	if (inner_flag)
-		if (!checkPosition(td_base, out_para, info))
-			inner_flag = false;
+		// search local point
+		bool inner_flag = false;
+		int itr_n = 0;
+		for (int i = info->Total_Patch_to_mesh[1]; i < info->Total_Patch_to_mesh[Total_mesh]; i++)
+		{
+			itr_n = calc_global_patch_parameter_coord(out_coord, i, out_para, info);
+			if (itr_n != ERROR)
+			{
+				if (info->Element_patch[td_base.e] != i)
+					return false;
+				inner_flag = true;
+				break;
+			}
+		}
 
-	return inner_flag;
+		// if vertex locates in local patch
+		if (inner_flag)
+			if (!checkPosition(td_base, out_para, info))
+				inner_flag = false;
+
+		return inner_flag;
+	}
+	
 }
 
 
 bool checkInnerCenter(target_domain &td_base, int e_center, information *info)
 {
-	// check inner
-	double center_para[MAX_DIMENSION] = {0.0, 0.0, 0.0};
-	double out_coord[MAX_DIMENSION] = {0.0};
-	double out_para[MAX_DIMENSION] = {0.0};
-	physical_coord(e_center, center_para, out_coord, info);
-
-	// search local point
-	bool inner_flag = false;
-	int itr_n = 0;
-	for (int i = info->Total_Patch_to_mesh[1]; i < info->Total_Patch_to_mesh[Total_mesh]; i++)
+	if (!is_SSIGA(info))
 	{
-		itr_n = calc_patch_parameter_coord(out_coord, i, out_para, info);
-		if (itr_n != ERROR)
+		// check inner
+		double center_para[MAX_DIMENSION] = {0.0, 0.0, 0.0};
+		double out_coord[MAX_DIMENSION] = {0.0};
+		double out_para[MAX_DIMENSION] = {0.0};
+		physical_coord(e_center, center_para, out_coord, info);
+	
+		// search local point
+		bool inner_flag = false;
+		int itr_n = 0;
+		for (int i = info->Total_Patch_to_mesh[1]; i < info->Total_Patch_to_mesh[Total_mesh]; i++)
 		{
-			if (info->Element_patch[td_base.e] != i)
-				return false;
-			inner_flag = true;
-			break;
+			itr_n = calc_patch_parameter_coord(out_coord, i, out_para, info);
+			if (itr_n != ERROR)
+			{
+				if (info->Element_patch[td_base.e] != i)
+					return false;
+				inner_flag = true;
+				break;
+			}
 		}
+	
+		// if a point locates in local patch
+		if (inner_flag)
+			if (!checkPosition(td_base, out_para, info))
+				inner_flag = false;
+	
+		return inner_flag;
 	}
+	else
+	{
+		// check inner
+		double center_para[MAX_DIMENSION] = {0.0, 0.0, 0.0};
+		double out_coord[MAX_DIMENSION] = {0.0};
+		double out_para[MAX_DIMENSION] = {0.0};
+		trans_ele_patch_coord(out_coord, center_para, info->Element_patch[e_center], e_center, info);
 
-	// if a point locates in local patch
-	if (inner_flag)
-		if (!checkPosition(td_base, out_para, info))
-			inner_flag = false;
+		// search local point
+		bool inner_flag = false;
+		int itr_n = 0;
+		for (int i = info->Total_Patch_to_mesh[1]; i < info->Total_Patch_to_mesh[Total_mesh]; i++)
+		{
+			itr_n = calc_local_patch_parameter_coord(out_coord, i, out_para, info);
+			if (itr_n != ERROR)
+			{
+				if (info->Element_patch[td_base.e] != i)
+					return false;
+				inner_flag = true;
+				break;
+			}
+		}
 
-	return inner_flag;
+		// if a point locates in local patch
+		if (inner_flag)
+			if (!checkPosition(td_base, out_para, info))
+				inner_flag = false;
+
+		return inner_flag;
+	}
 }
 
 
 bool checkInnerCenterEachPatch(target_domain &td_base, target_domain &td, information *info)
 {
-	// check inner
-	double center_para[MAX_DIMENSION] = {0.0};
-	for (int i = 0; i < info->DIMENSION; i++)
-		center_para[i] = (td.para_start[i] + td.para_end[i]) / 2.0;
-	double center_tilde_para[MAX_DIMENSION] = {0.0};
-	double out_coord[MAX_DIMENSION] = {0.0};
-	double out_para[MAX_DIMENSION] = {0.0};
-	
-	tilde_coord(center_tilde_para, center_para, info->Element_patch[td.e], td.e, info);
-	physical_coord(td.e, center_tilde_para, out_coord, info);
-
-	int patch = 0;
-	double start_end[2];
-	if (info->Element_mesh[td.e] == 0)
+	if (!is_SSIGA(info))
 	{
-		patch = info->Element_patch[td_base.e];
-		start_end[0] = info->Total_Patch_to_mesh[1];
-		start_end[1] = info->Total_Patch_to_mesh[Total_mesh];
+		// check inner
+		double center_para[MAX_DIMENSION] = {0.0};
+		for (int i = 0; i < info->DIMENSION; i++)
+			center_para[i] = (td.para_start[i] + td.para_end[i]) / 2.0;
+		double center_tilde_para[MAX_DIMENSION] = {0.0};
+		double out_coord[MAX_DIMENSION] = {0.0};
+		double out_para[MAX_DIMENSION] = {0.0};
+		
+		tilde_coord(center_tilde_para, center_para, info->Element_patch[td.e], td.e, info);
+		physical_coord(td.e, center_tilde_para, out_coord, info);
+
+		int patch = 0;
+		double start_end[2];
+		if (info->Element_mesh[td.e] == 0)
+		{
+			patch = info->Element_patch[td_base.e];
+			start_end[0] = info->Total_Patch_to_mesh[1];
+			start_end[1] = info->Total_Patch_to_mesh[Total_mesh];
+		}
+		else
+		{
+			patch = info->Element_patch[td.e];
+			start_end[0] = 0;
+			start_end[1] = info->Total_Patch_to_mesh[1];
+		}
+
+		// search point
+		bool inner_flag = false;
+		int itr_n = 0;
+		for (int i = start_end[0]; i < start_end[1]; i++)
+		{
+			itr_n = calc_patch_parameter_coord(out_coord, i, out_para, info);
+			if (itr_n != ERROR)
+			{
+				if (patch != i)
+					return false;
+				inner_flag = true;
+				break;
+			}
+		}
+
+		// if a point locates in patch
+		if (inner_flag)
+			if (!checkPosition(td_base, out_para, info))
+				inner_flag = false;
+
+		return inner_flag;
 	}
 	else
 	{
-		patch = info->Element_patch[td.e];
-		start_end[0] = 0;
-		start_end[1] = info->Total_Patch_to_mesh[1];
-	}
+		// check inner
+		double center_para[MAX_DIMENSION] = {0.0};
+		for (int i = 0; i < info->DIMENSION; i++)
+			center_para[i] = (td.para_start[i] + td.para_end[i]) / 2.0;
 
-	// search point
-	bool inner_flag = false;
-	int itr_n = 0;
-	for (int i = start_end[0]; i < start_end[1]; i++)
-	{
-		itr_n = calc_patch_parameter_coord(out_coord, i, out_para, info);
-		if (itr_n != ERROR)
+		double out_para[MAX_DIMENSION] = {0.0};
+
+		int patch = 0;
+		double start_end[2];
+		if (info->Element_mesh[td.e] == 0)
 		{
-			if (patch != i)
-				return false;
-			inner_flag = true;
-			break;
+			patch = info->Element_patch[td_base.e];
+			start_end[0] = info->Total_Patch_to_mesh[1];
+			start_end[1] = info->Total_Patch_to_mesh[Total_mesh];
 		}
-	}
+		else
+		{
+			patch = info->Element_patch[td.e];
+			start_end[0] = 0;
+			start_end[1] = info->Total_Patch_to_mesh[1];
+		}
 
-	// if a point locates in patch
-	if (inner_flag)
-		if (!checkPosition(td_base, out_para, info))
-			inner_flag = false;
-	
-	return inner_flag;
+		// search point
+		bool inner_flag = false;
+		int itr_n = 0;
+		for (int i = start_end[0]; i < start_end[1]; i++)
+		{
+			itr_n = calc_local_patch_parameter_coord(center_para, i, out_para, info);
+			if (itr_n != ERROR)
+			{
+				if (patch != i)
+					return false;
+				inner_flag = true;
+				break;
+			}
+		}
+
+		// if a point locates in patch
+		if (inner_flag)
+			if (!checkPosition(td_base, out_para, info))
+				inner_flag = false;
+
+		return inner_flag;
+	}
 }
 
 
@@ -502,6 +661,43 @@ void physical_coord(const int e, double *para, double *out_coord, information *i
 }
 
 
+// ローカル形状表現の写像される、グローバルパラメータ座標 (xi~ -> xi^ -> xi)
+void geo_parameter_coord(const int e, double *para, double *out_coord, information *info)
+{   
+	for (int i = 0; i < info->DIMENSION; i++)
+		out_coord[i] = 0.0;
+
+	vector<double> R(MAX_NO_CP_ON_ELEMENT);
+	geo_shape_and_dshape(R.data(), para, e, info);
+	for (int i = 0; i < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[e]]; i++)
+        for (int j = 0; j < info->DIMENSION; j++)
+            out_coord[j] += R[i] * info->Geo_Node_Coordinate[info->Geo_Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + i] * (info->DIMENSION + 1) + j];
+    return;
+}
+
+
+// ローカル形状表現の写像される、グローバルパラメータ座標 (xi~ -> xi^ -> xi -> x)
+void physical_coord_for_SSIGA(const int e, const double *xi_tilde, double *out_coord, double *out_glo_para, information *info)
+{
+	int patch     = info->Element_patch[e];					// ローカルの形状と変位表現につかうパッチは共通
+	int geo_patch = patch - info->Total_Patch_on_mesh[0];	// ただしインデックスの取り方は０から始まる
+	double xi_patch[MAX_DIMENSION], geo_tilde[MAX_DIMENSION], glo_para[MAX_DIMENSION], glo_tilde[MAX_DIMENSION];
+
+	trans_ele_patch_coord(xi_patch, xi_tilde, patch, e, info);
+	int geo_e = geo_ele_check(geo_patch, xi_patch, info);
+	if (geo_e == ERROR) { printf("physical_coord_for_SSIGA: geo_ele_check failed (ele %d)\n", e); exit(1); }
+	geo_tilde_coord(geo_tilde, xi_patch, geo_patch, geo_e, info);
+	geo_parameter_coord(geo_e, geo_tilde, glo_para, info);
+
+	int e_glo = ele_check(info->Global_local_patch, glo_para, info);
+	tilde_coord(glo_tilde, glo_para, info->Global_local_patch, e_glo, info);
+	physical_coord(e_glo, glo_tilde, out_coord, info);
+
+	if (out_glo_para)
+		for (int i = 0; i < info->DIMENSION; i++) out_glo_para[i] = glo_para[i];
+}
+
+
 void physical_coord_R(const int e, double *R, double *out_coord, information *info)
 {
 	for (int i = 0; i < info->DIMENSION; i++)
@@ -510,6 +706,18 @@ void physical_coord_R(const int e, double *R, double *out_coord, information *in
 	for (int i = 0; i < info->No_Control_point_ON_ELEMENT[info->Element_patch[e]]; i++)
 		for (int j = 0; j < info->DIMENSION; j++)
 			out_coord[j] += R[i] * info->Node_Coordinate[info->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + i] * (info->DIMENSION + 1) + j];
+	return;
+}
+
+
+void geo_parameter_coord_R(const int e_local, double *R_local, double *out_coord, information *info)
+{
+	for (int i = 0; i < info->DIMENSION; i++)
+		out_coord[i] = 0.0;
+
+	for (int i = 0; i < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[e_local]]; i++)
+		for (int j = 0; j < info->DIMENSION; j++)
+			out_coord[j] += R_local[i] * info->Geo_Node_Coordinate[info->Geo_Controlpoint_of_Element[e_local * MAX_NO_CP_ON_ELEMENT + i] * (info->DIMENSION + 1) + j];
 	return;
 }
 
@@ -756,6 +964,78 @@ bool search2D(target_domain &td_base, target_domain &td, information *info)
 }
 
 
+bool search2D_for_SSIGA(target_domain &td_base, target_domain &td, information *info)
+{
+	constexpr int max_itr = 8;
+	constexpr int edge_n = 4;
+
+	vector<double> R_base(MAX_NO_CP_ON_ELEMENT);
+	vector<double> dR_base(MAX_DIMENSION * MAX_NO_CP_ON_ELEMENT);
+
+	for (int i = 0; i < edge_n; i++)
+	{
+		for (int j = 0; j < edge_n; j++)
+		{
+			int target_axis_base = 0;
+			int target_axis = 0;
+			int patch_base = info->Element_patch[td_base.e] - info->Total_Patch_on_mesh[0]; // ローカル形状表現のパッチ番号
+			double para_base[MAX_DIMENSION] = {0.0};
+			double para[MAX_DIMENSION] = {0.0};
+			double tilde_para_base[MAX_DIMENSION] = {0.0};
+
+			setEdge2D(i, &target_axis_base, para_base, td_base);
+			setEdge2D(j, &target_axis, para, td);
+
+			const int fixed_axis = (target_axis == 0) ? 1 : 0;
+			const double fixed_value = para[fixed_axis];
+
+			for (int k = 0; k < max_itr; k++)
+			{
+				double coord_base[MAX_DIMENSION] = {0.0};
+
+				if (check_nonfinite(para_base, info->DIMENSION))
+					break;
+
+				int e_base = geo_ele_check(patch_base, para_base, info);
+				if (e_base == ERROR)
+					break;
+
+				geo_tilde_coord(tilde_para_base, para_base, patch_base, e_base, info);
+				geo_shape_and_dshape(R_base.data(), dR_base.data(), tilde_para_base, e_base, false, info);
+				geo_parameter_coord_R(e_base, R_base.data(), coord_base, info);
+
+				double diff = coord_base[fixed_axis] - fixed_value;
+				if (!isfinite(diff))
+					break;
+				if (fabs(diff) < MERGE_ERROR)
+				{
+					if (td.para_start[target_axis] - MERGE_ERROR <= coord_base[target_axis] && coord_base[target_axis] <= td.para_end[target_axis] + MERGE_ERROR)
+						return true;
+					break;
+				}
+
+				double J = 0.0;
+				for (int n = 0; n < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[e_base]]; n++)
+					J += dR_base[n * info->DIMENSION + target_axis_base] * info->Geo_Node_Coordinate[info->Geo_Controlpoint_of_Element[e_base * MAX_NO_CP_ON_ELEMENT + n] * (info->DIMENSION + 1) + fixed_axis];
+
+				if (!isfinite(J) || fabs(J) < MERGE_ERROR)
+					break;
+
+				double sol = diff / J;
+				para_base[target_axis_base] -= sol;
+
+				if (para_base[target_axis_base] > td_base.para_end[target_axis_base])
+					para_base[target_axis_base] = td_base.para_end[target_axis_base];
+				if (para_base[target_axis_base] < td_base.para_start[target_axis_base])
+					para_base[target_axis_base] = td_base.para_start[target_axis_base];
+			}
+		}
+	}
+
+	return false;
+}
+
+
 void setEdge2D(int edge_num, int *target_axis, double *para, target_domain &temp)
 {
 	// 左辺
@@ -975,6 +1255,183 @@ bool search3D(target_domain &td_base, target_domain &td, information *info)
 						para[target_axis[l]] = td_base.para_end[target_axis[l]];
 					if (para[target_axis[l]] < td_base.para_start[target_axis[l]])
 						para[target_axis[l]] = td_base.para_start[target_axis[l]];
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+
+bool search3D_for_SSIGA(target_domain &td_base, target_domain &td, information *info)
+{
+	constexpr int max_itr = 5;
+	constexpr int edge_n = 12;
+	constexpr int face_n = 6;
+
+	vector<double> R_base(MAX_NO_CP_ON_ELEMENT);
+	vector<double> R(MAX_NO_CP_ON_ELEMENT);
+	vector<double> dR_base(MAX_DIMENSION * MAX_NO_CP_ON_ELEMENT);
+	vector<double> dR(MAX_DIMENSION * MAX_NO_CP_ON_ELEMENT);
+
+	// fix axis loop (using local edge and global face)
+	for (int i = 0; i < edge_n; i++)
+	{
+		for (int j = 0; j < face_n; j++)
+		{
+			int target_axis_base = 0;
+			int target_axis[2] = {0, 0};
+			int patch_base = info->Element_patch[td_base.e] - info->Total_Patch_on_mesh[0]; // ローカル形状表現のパッチ番号
+			double para_base[MAX_DIMENSION] = {0.0};
+			double para[MAX_DIMENSION] = {0.0};
+			double tilde_para_base[MAX_DIMENSION] = {0.0};
+
+			setEdge3D(0, i, &target_axis_base, para_base, td_base);
+			setEdge3D(1, j, target_axis, para, td);
+
+			const int fixed_axis = 3 - target_axis[0] - target_axis[1];
+			const double fixed_value = para[fixed_axis];
+
+			// Newton-Raphson loop
+			bool singular_flag = true;
+			for (int k = 0; k < max_itr; k++)
+			{
+				double coord_base[MAX_DIMENSION] = {0.0};
+				double diff = 0.0;
+
+				if (check_nonfinite(para_base, info->DIMENSION) || check_nonfinite(para, info->DIMENSION))
+					break;
+
+				int e_base = geo_ele_check(patch_base, para_base, info);
+				if (e_base == ERROR)
+					break;
+
+				geo_tilde_coord(tilde_para_base, para_base, patch_base, e_base, info);
+				geo_shape_and_dshape(R_base.data(), dR_base.data(), tilde_para_base, e_base, false, info);
+				geo_parameter_coord_R(e_base, R_base.data(), coord_base, info);
+
+				diff = coord_base[fixed_axis] - fixed_value;
+				double r = fabs(diff);
+
+				if (!isfinite(r))
+					break;
+				if (r < MERGE_ERROR)
+				{
+					if (td.para_start[target_axis[0]] - MERGE_ERROR <= coord_base[target_axis[0]] && coord_base[target_axis[0]] <= td.para_end[target_axis[0]] + MERGE_ERROR &&
+					    td.para_start[target_axis[1]] - MERGE_ERROR <= coord_base[target_axis[1]] && coord_base[target_axis[1]] <= td.para_end[target_axis[1]] + MERGE_ERROR)
+						return true;
+					break;
+				}
+
+                // make J
+				double J = 0.0;
+				for (int n = 0; n < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[e_base]]; n++)
+					J += dR_base[n * info->DIMENSION + target_axis_base] * info->Geo_Node_Coordinate[info->Geo_Controlpoint_of_Element[e_base * MAX_NO_CP_ON_ELEMENT + n] * (info->DIMENSION + 1) + fixed_axis];
+
+				if (!isfinite(J) || fabs(J) < MERGE_ERROR)
+					break;
+
+				// solve [J]{sol} = {diff}
+				double sol = diff / J;
+				para_base[target_axis_base] -= sol;
+
+				if (para_base[target_axis_base] > td_base.para_end[target_axis_base])
+					para_base[target_axis_base] = td_base.para_end[target_axis_base];
+				if (para_base[target_axis_base] < td_base.para_start[target_axis_base])
+					para_base[target_axis_base] = td_base.para_start[target_axis_base];
+			}
+		}
+	}
+
+	// fix axis loop (using global edge and local face)
+	for (int i = 0; i < edge_n; i++)
+	{
+		for (int j = 0; j < face_n; j++)
+		{
+			int target_axis_td = 0;
+			int target_axis_base[2] = {0, 0};
+			int patch_base = info->Element_patch[td_base.e] - info->Total_Patch_on_mesh[0];
+			
+			double para_td[MAX_DIMENSION] = {0.0};
+			double para_base[MAX_DIMENSION] = {0.0};
+			double tilde_para_base[MAX_DIMENSION] = {0.0};
+
+			setEdge3D(0, i, &target_axis_td, para_td, td);
+			setEdge3D(1, j, target_axis_base, para_base, td_base);
+
+			// グローバル辺が定数として持っている2つの固定軸を特定
+			int fixed_axis[2];
+			int idx = 0;
+			for (int axis = 0; axis < info->DIMENSION; axis++)
+			{
+				if (axis != target_axis_td)
+				{
+					fixed_axis[idx++] = axis;
+				}
+			}
+			
+			// グローバル辺の固定座標値 (C^G の定数部分)
+			const double fixed_value[2] = { para_td[fixed_axis[0]], para_td[fixed_axis[1]] };
+
+			// Newton-Raphson loop
+			bool singular_flag = true;
+			for (int k = 0; k < max_itr; k++)
+			{
+				double coord_base[MAX_DIMENSION] = {0.0};
+
+				if (check_nonfinite(para_base, info->DIMENSION))
+					break;
+
+				int e_base = geo_ele_check(patch_base, para_base, info);
+				if (e_base == ERROR)
+					break;
+
+				geo_tilde_coord(tilde_para_base, para_base, patch_base, e_base, info);
+				geo_shape_and_dshape(R_base.data(), dR_base.data(), tilde_para_base, e_base, false, info);
+				geo_parameter_coord_R(e_base, R_base.data(), coord_base, info);
+
+				// 残差ベクトル f = S^L - C^G （固定されている2軸についてのみ差分を取る）
+				vector<double> f(2, 0.0);
+				f[0] = coord_base[fixed_axis[0]] - fixed_value[0];
+				f[1] = coord_base[fixed_axis[1]] - fixed_value[1];
+				double r = sqrt(f[0] * f[0] + f[1] * f[1]);
+
+				if (!isfinite(r))
+					break;
+
+				if (r < MERGE_ERROR)
+				{
+					if (td.para_start[target_axis_td] - MERGE_ERROR <= coord_base[target_axis_td] && 
+					    coord_base[target_axis_td] <= td.para_end[target_axis_td] + MERGE_ERROR)
+					{
+						return true;
+					}
+					break;
+				}
+
+				vector<double> J(4, 0.0);
+				for (int l = 0; l < 2; l++)
+					for (int m = 0; m < 2; m++)
+						for (int n = 0; n < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[e_base]]; n++)
+							J[l * 2 + m] += dR_base[n * info->DIMENSION + target_axis_base[m]] * info->Geo_Node_Coordinate[info->Geo_Controlpoint_of_Element[e_base * MAX_NO_CP_ON_ELEMENT + n] * (info->DIMENSION + 1) + fixed_axis[l]];
+
+
+				vector<double> sol(2, 0.0);
+				singular_flag = GaussianElimination2(sol.data(), f.data(), J.data(), 2);
+
+				if (!singular_flag)
+					break;
+
+				para_base[target_axis_base[0]] -= sol[0];
+				para_base[target_axis_base[1]] -= sol[1];
+
+				for (int m = 0; m < 2; m++)
+				{
+					if (para_base[target_axis_base[m]] > td_base.para_end[target_axis_base[m]])
+						para_base[target_axis_base[m]] = td_base.para_end[target_axis_base[m]];
+					if (para_base[target_axis_base[m]] < td_base.para_start[target_axis_base[m]])
+						para_base[target_axis_base[m]] = td_base.para_start[target_axis_base[m]];
 				}
 			}
 		}

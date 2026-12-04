@@ -197,55 +197,75 @@ void gauss_points::reset(information *info)
 
 void gauss_points::makeCoord(information *info)
 {
+	const int D = info->DIMENSION;
+	bool isLocalSSIGA = is_SSIGA(info) && patch >= info->Total_Patch_on_mesh[0];
+	vector<double> R(MAX_NO_CP_ON_ELEMENT);
 	for (int i = 0; i < n; i++)
 	{
-		for (int j = 0; j < info->DIMENSION; j++)
-			coord[i * info->DIMENSION + j] = 0.0;
-
-		vector<double> R(MAX_NO_CP_ON_ELEMENT);
-		shape_and_dshape(R.data(), &para[i * info->DIMENSION], ele, info);
+		double *c = &coord[i * D];
+		if (isLocalSSIGA)
+		{
+			physical_coord_for_SSIGA(ele, &para[i * D], c, nullptr, info);
+			continue;
+		}
+		for (int k = 0; k < D; k++) c[k] = 0.0;
+		shape_and_dshape(R.data(), &para[i * D], ele, info);
 		for (int j = 0; j < info->No_Control_point_ON_ELEMENT[patch]; j++)
-			for (int k = 0; k < info->DIMENSION; k++)
-				coord[i * info->DIMENSION + k] += R[j] * info->Node_Coordinate[info->Controlpoint_of_Element[ele * MAX_NO_CP_ON_ELEMENT + j] * (info->DIMENSION + 1) + k];
+			for (int k = 0; k < D; k++)
+				c[k] += R[j] * info->Node_Coordinate[info->Controlpoint_of_Element[ele * MAX_NO_CP_ON_ELEMENT + j] * (D + 1) + k];
 	}
 }
 
 
 void gauss_points::makeOpp(information *info)
 {
-	int start = 0, end = 0;
-	if (patch >= info->Total_Patch_to_mesh[1])
-	{
-		start = 0, end = info->Total_Patch_to_mesh[1];
-	}
-	else
-	{
-		start = info->Total_Patch_to_mesh[1], end = info->Total_Patch_to_mesh[Total_mesh];
-	}
+	const int D = info->DIMENSION;
+	const bool ssiga   = is_SSIGA(info);
+	const bool isLocal = patch >= info->Total_Patch_to_mesh[1];
+	int start = isLocal ? 0 : info->Total_Patch_to_mesh[1];
+	int end   = isLocal ? info->Total_Patch_to_mesh[1] : info->Total_Patch_to_mesh[Total_mesh];
 
 	for (int i = 0; i < n; i++)
 	{
 		isOverlay[i] = false;
-		double temp_para[MAX_DIMENSION] = {0.0};
+		double *op = &opp_para[i * D];
 
-		int itr_n = 0;
-		for (int j = start; j < end; j++)
+		if (ssiga && isLocal)			// ローカルGP → グローバルのパラメータ座標を直接得る
 		{
-			itr_n = calc_patch_parameter_coord(&coord[i * info->DIMENSION], j, temp_para, info);
-			if (itr_n != ERROR)
-			{
-				isOverlay[i] = true;
-				opp_patch[i] = j;
-				for (int k = 0; k < info->DIMENSION; k++)
-					opp_para[i * info->DIMENSION + k] = temp_para[k];
-				break;
-			}
+			double dummy[MAX_DIMENSION];
+			physical_coord_for_SSIGA(ele, &para[i * D], dummy, op, info);
+			opp_patch[i] = info->Global_local_patch;
+			isOverlay[i] = true;
+		}
+		else if (ssiga && !isLocal)		// グローバルGP → ローカルパッチのパラメータ座標を探す
+		{
+			if (patch != info->Global_local_patch)
+				continue;
+			double xi_patch[MAX_DIMENSION];
+			trans_ele_patch_coord(xi_patch, &para[i * D], patch, ele, info);
+			for (int j = start; j < end; j++)
+				if (calc_local_patch_parameter_coord(xi_patch, j, op, info) != ERROR)
+				{
+					opp_patch[i] = j;
+					isOverlay[i] = true;
+					break;
+				}
+		}
+		else							// IGA / SIGA（従来どおり）
+		{
+			for (int j = start; j < end; j++)
+				if (calc_patch_parameter_coord(&coord[i * D], j, op, info) != ERROR)
+				{
+					opp_patch[i] = j;
+					isOverlay[i] = true;
+					break;
+				}
 		}
 
 		if (isOverlay[i])
 		{
-			opp_ele[i] = ele_check(opp_patch[i], &opp_para[i * info->DIMENSION], info);
-			tilde_coord(&opp_para_tilde[i * info->DIMENSION], &opp_para[i * info->DIMENSION], opp_patch[i], opp_ele[i], info);
+			opp_ele[i] = ele_check(opp_patch[i], op, info);
+			tilde_coord(&opp_para_tilde[i * D], op, opp_patch[i], opp_ele[i], info);
 		}
 	}
 }

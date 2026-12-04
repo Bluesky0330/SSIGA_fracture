@@ -114,17 +114,6 @@ void searchOverlappingEle(information *info)
 			addInnerEle(eoi[e], enoi[e], td_base, info);
 	}
 
-	// ここでeoi結果を出力
-	// for (int e = info->Total_Element_to_mesh[1]; e < info->Total_Element_to_mesh[Total_mesh]; e++)
-	// {
-	//     printf("Local element %d overlaps with global elements: ", e);
-	//     for (size_t i = 0; i < eoi[e].size(); i++)
-	//     {
-	//         printf("%d ", eoi[e][i]);
-	//     }
-	//     printf("(total: %zu elements)\n", eoi[e].size());
-	// }
-
 	// make global eoi
 	for (int e = info->Total_Element_to_mesh[1]; e < info->Total_Element_to_mesh[Total_mesh]; e++)
 		for (size_t i = 0; i < eoi[e].size(); i++)
@@ -134,19 +123,23 @@ void searchOverlappingEle(information *info)
 		sortUniqueErase(eoi[e]);
 
 	// ここでeoi結果を出力
-	// for (int e = 0; e < info->Total_Element_to_mesh[1]; e++)
-	// {
-	//     if (eoi[e].size() > 0)
-	//     {
-	//         printf("Global element %d overlaps with local elements: ", e);
-	//         for (size_t i = 0; i < eoi[e].size(); i++)
-	//         {
-	//             printf("%d ", eoi[e][i]);
-	//         }
-	//         printf("(total: %zu elements)\n", eoi[e].size());
-	//     }
-	// }
-	// exit(0);
+	// debug output
+	#if 0
+	for (size_t i = 0; i < eoi.size(); i++)
+	{
+		int current_mesh = info->Element_mesh[i];
+		int e = (int)i - info->Total_Element_to_mesh[current_mesh];
+		if (current_mesh == 0)
+			printf("%d glo %d : ", (int)i, e);
+		else
+			printf("%d loc %d : ", (int)i, e);
+		for (size_t j = 0; j < eoi[i].size(); j++)
+			printf("%d ", eoi[i][j]);
+		printf("\n");
+	}
+	exit(0);
+	#endif
+
 
 	return;
 }

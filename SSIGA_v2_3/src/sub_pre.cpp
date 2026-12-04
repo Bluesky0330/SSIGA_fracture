@@ -94,39 +94,40 @@ void Allocation(const int num, information *info)
 		// general
 		info->c.ANALYSIS_MODE_0               = any_cast<int>   (info->c.data_vec[ 0]);
 		info->c.ANALYSIS_MODE_1               = any_cast<int>   (info->c.data_vec[ 1]);
-		info->c.BASE_PATCH_SIGA               = any_cast<int>   (info->c.data_vec[ 2]);
-		info->c.SOLVER                        = any_cast<int>   (info->c.data_vec[ 3]);
-		info->c.M_MODE                        = any_cast<int>   (info->c.data_vec[ 4]);
-		info->c.CALC_ON_GP                    = any_cast<int>   (info->c.data_vec[ 5]);
-		info->c.CALC_ON_ELE_VERTEX            = any_cast<int>   (info->c.data_vec[ 6]);
-		info->c.OUTPUT_SVG                    = any_cast<int>   (info->c.data_vec[ 7]);
-		info->c.OUTPUT_DEFORMED               = any_cast<int>   (info->c.data_vec[ 8]);
-		info->c.PARAVIEW_GLO_MODE             = any_cast<int>   (info->c.data_vec[ 9]);
-		info->c.PARAVIEW_CRACK_REPRESENTATION = any_cast<int>   (info->c.data_vec[10]);
-		info->c.BIN_MODE                      = any_cast<int>   (info->c.data_vec[11]);
-		info->c.MODE_EX                       = any_cast<int>   (info->c.data_vec[12]);
-		info->c.MAX_OCTREE_N                  = any_cast<int>   (info->c.data_vec[13]);
-		info->c.DM                            = any_cast<int>   (info->c.data_vec[14]);
-		info->c.NG                            = any_cast<int>   (info->c.data_vec[15]);
-		info->c.NG_EXTEND                     = any_cast<int>   (info->c.data_vec[16]);
-		info->c.BLENDING                      = any_cast<int>   (info->c.data_vec[17]);
+		info->c.ANALYSIS_MODE_2				  = any_cast<int>   (info->c.data_vec[ 2]);
+		info->c.BASE_PATCH_SIGA               = any_cast<int>   (info->c.data_vec[ 3]);
+		info->c.SOLVER                        = any_cast<int>   (info->c.data_vec[ 4]);
+		info->c.M_MODE                        = any_cast<int>   (info->c.data_vec[ 5]);
+		info->c.CALC_ON_GP                    = any_cast<int>   (info->c.data_vec[ 6]);
+		info->c.CALC_ON_ELE_VERTEX            = any_cast<int>   (info->c.data_vec[ 7]);
+		info->c.OUTPUT_SVG                    = any_cast<int>   (info->c.data_vec[ 8]);
+		info->c.OUTPUT_DEFORMED               = any_cast<int>   (info->c.data_vec[ 9]);
+		info->c.PARAVIEW_GLO_MODE             = any_cast<int>   (info->c.data_vec[10]);
+		info->c.PARAVIEW_CRACK_REPRESENTATION = any_cast<int>   (info->c.data_vec[11]);
+		info->c.BIN_MODE                      = any_cast<int>   (info->c.data_vec[12]);
+		info->c.MODE_EX                       = any_cast<int>   (info->c.data_vec[13]);
+		info->c.MAX_OCTREE_N                  = any_cast<int>   (info->c.data_vec[14]);
+		info->c.DM                            = any_cast<int>   (info->c.data_vec[15]);
+		info->c.NG                            = any_cast<int>   (info->c.data_vec[16]);
+		info->c.NG_EXTEND                     = any_cast<int>   (info->c.data_vec[17]);
+		info->c.BLENDING                      = any_cast<int>   (info->c.data_vec[18]);
 
 		// B-bar method
-		info->c.B_BAR                         = any_cast<int>   (info->c.data_vec[18]);
+		info->c.B_BAR                         = any_cast<int>   (info->c.data_vec[19]);
 
 		// numerical parameters
-		info->c.EPS                           = any_cast<double>(info->c.data_vec[19]);
+		info->c.EPS                           = any_cast<double>(info->c.data_vec[20]);
 
 		// nonlinear
-		info->c.TOTAL_SECONDS                 = any_cast<double>(info->c.data_vec[20]);
-		info->c.STEP_N                        = any_cast<int>   (info->c.data_vec[21]);
-		info->c.CUTBACK                       = any_cast<int>   (info->c.data_vec[22]);
-		info->c.NEWTON_RAPHSON_MAX_ITR        = any_cast<int>   (info->c.data_vec[23]);
-		info->c.NEWTON_RAPHSON_EPS            = any_cast<double>(info->c.data_vec[24]);
-		info->c.UPDATE_CONTROL_POINT_MAX_ITR  = any_cast<int>   (info->c.data_vec[25]);
+		info->c.TOTAL_SECONDS                 = any_cast<double>(info->c.data_vec[21]);
+		info->c.STEP_N                        = any_cast<int>   (info->c.data_vec[22]);
+		info->c.CUTBACK                       = any_cast<int>   (info->c.data_vec[23]);
+		info->c.NEWTON_RAPHSON_MAX_ITR        = any_cast<int>   (info->c.data_vec[24]);
+		info->c.NEWTON_RAPHSON_EPS            = any_cast<double>(info->c.data_vec[25]);
+		info->c.UPDATE_CONTROL_POINT_MAX_ITR  = any_cast<int>   (info->c.data_vec[26]);
 
 		// fictitous
-		info->c.FICT_COEF                     = any_cast<double>(info->c.data_vec[26]);
+		info->c.FICT_COEF                     = any_cast<double>(info->c.data_vec[27]);
 
 		info->Total_Knot_to_mesh = (int *)calloc((Total_mesh + 1), sizeof(int));
 		info->Total_Patch_on_mesh = (int *)malloc(sizeof(int) * (Total_mesh));			  // 各メッシュ上のパッチ数
@@ -203,6 +204,28 @@ void Allocation(const int num, information *info)
 			printf("Cannot allocate memory\n");
 			exit(1);
 		}
+		if (is_SSIGA(info)) // for mesh, represent only geometry for local IGA model
+		{
+			info->Geo_Order = (int *)malloc(sizeof(int) * (info->Geo_Total_patch_on_mesh * info->DIMENSION));								  // Order[MAX_N_PATCH][info->DIMENSION]
+			info->Geo_No_knot = (int *)malloc(sizeof(int) * (info->Geo_Total_patch_on_mesh * info->DIMENSION));							  // No_knot[MAX_N_PATCH][info->DIMENSION]
+			info->Geo_Total_Control_Point_to_patch = (int *)calloc((info->Geo_Total_patch_on_mesh + 1), sizeof(int));					  // Total_Control_Point_to_patch[MAX_N_PATCH]
+			info->Geo_Total_Knot_to_patch_dim = (int *)calloc((info->Geo_Total_patch_on_mesh * info->DIMENSION + 1), sizeof(int));
+			info->Geo_Position_Knots = (double *)malloc(sizeof(double) * info->Geo_Total_Knot_on_mesh);									  // Position_Knots[MAX_N_PATCH][info->DIMENSION][MAX_N_KNOT];
+			info->Geo_No_Control_point = (int *)malloc(sizeof(int) * (info->Geo_Total_patch_on_mesh * info->DIMENSION));
+			info->Geo_No_Control_point_in_patch = (int *)malloc(sizeof(int) * (info->Geo_Total_patch_on_mesh));
+			info->Geo_Patch_Control_point = (int *)malloc(sizeof(int) * MAX_CP);
+			info->Geo_No_Control_point_ON_ELEMENT = (int *)malloc(sizeof(int) * (info->Geo_Total_patch_on_mesh));
+			info->Geo_Node_Coordinate = (double *)malloc(sizeof(double) * (info->Geo_Total_Control_Point_on_mesh * (info->DIMENSION + 1))); 	// Geo_Node_Coordinate[MAX_N_NODE][info->DIMENSION + 1];
+			info->Control_Coord_x_geo = (double *)malloc(sizeof(double) * MAX_CP);																  			// Control_Coord[info->DIMENSION][MAX_N_NODE];
+			info->Control_Coord_y_geo = (double *)malloc(sizeof(double) * MAX_CP);			
+			info->Control_Coord_z_geo = (double *)malloc(sizeof(double) * MAX_CP);																  			// Control_Coord[info->DIMENSION][MAX_N_NODE];
+			info->Control_Weight_geo = (double *)malloc(sizeof(double) * MAX_CP);																  			// Control_Weight[MAX_N_NODE];
+			if (info->Geo_Order == NULL || info->Geo_No_knot == NULL || info->Geo_Total_Control_Point_to_patch == NULL || info->Geo_Total_Knot_to_patch_dim == NULL || info->Geo_Position_Knots == NULL || info->Geo_No_Control_point == NULL || info->Geo_No_Control_point_in_patch == NULL || info->Geo_Patch_Control_point == NULL || info->Geo_No_Control_point_ON_ELEMENT == NULL || info->Geo_Node_Coordinate == NULL || info->Control_Coord_x_geo == NULL || info->Control_Coord_y_geo == NULL || info->Control_Weight_geo == NULL)
+			{
+				printf("Cannot allocate memory\n");
+				exit(1);
+			}
+		}
 	}
 	else if (num == 2)
 	{
@@ -223,6 +246,27 @@ void Allocation(const int num, information *info)
 		{
 			printf("Cannot allocate memory\n");
 			exit(1);
+		}
+		if (is_SSIGA(info)) // for mesh, represent only geometry for local IGA model
+		{
+			info->Geo_INC = (int *)malloc(sizeof(int) * (info->Geo_Total_patch_on_mesh * info->Geo_Total_Control_Point_to_patch[info->Geo_Total_patch_on_mesh] * info->DIMENSION));
+			info->Geo_Controlpoint_of_Element = (int *)malloc(sizeof(int) * (info->Geo_Total_Element_on_mesh * MAX_NO_CP_ON_ELEMENT));
+			info->Geo_Element_patch = (int *)malloc(sizeof(int) * info->Geo_Total_Element_on_mesh);
+			info->Geo_Element_mesh = (int *)malloc(sizeof(int) * info->Geo_Total_Element_on_mesh);
+			info->Geo_line_No_real_element = (int *)malloc(sizeof(int) * (info->Geo_Total_patch_on_mesh * info->Geo_Total_Element_on_mesh * info->DIMENSION));
+			info->Geo_line_No_Total_element = (int *)malloc(sizeof(int) * (info->Geo_Total_patch_on_mesh * info->Geo_Total_Element_on_mesh * info->DIMENSION));
+			info->Geo_difference = (double *)calloc(info->Geo_Total_Knot_on_mesh, sizeof(double));
+			info->Geo_Total_element_all_ID = (int *)calloc(info->Geo_Total_Element_on_mesh, sizeof(int));
+			info->Geo_ENC = (int *)malloc(sizeof(int) * (info->Geo_Total_Element_on_mesh * info->DIMENSION));
+			info->Geo_real_element_line = (int *)malloc(sizeof(int) * (info->Geo_Total_patch_on_mesh * info->Geo_Total_Element_on_mesh * info->DIMENSION));
+			info->Geo_real_element = (int *)malloc(sizeof(int) * info->Geo_Total_Element_on_mesh);
+			info->Geo_real_El_No_on_mesh = (int *)malloc(sizeof(int) * (info->Geo_Total_patch_on_mesh * info->Geo_Total_Element_on_mesh));
+			info->Geo_Equivalent_Nodal_Force = (double *)calloc(MAX_CP * info->DIMENSION, sizeof(double));
+			if (info->Geo_INC == NULL || info->Geo_Controlpoint_of_Element == NULL || info->Geo_Element_patch == NULL || info->Geo_Element_mesh == NULL || info->Geo_line_No_real_element == NULL || info->Geo_line_No_Total_element == NULL || info->Geo_difference == NULL || info->Geo_Total_element_all_ID == NULL || info->Geo_ENC == NULL || info->Geo_real_element_line == NULL || info->Geo_real_element == NULL || info->Geo_real_El_No_on_mesh == NULL || info->Geo_Equivalent_Nodal_Force == NULL)
+			{
+				printf("Cannot allocate memory\n");
+				exit(1);
+			}
 		}
 	}
 	else if (num == 3)
@@ -411,7 +455,241 @@ void Global_var(const int num, information *info)
 }
 
 
-// Read file 1st time
+// SSIGA 判定: ローカルメッシュがグローバルパッチの自然座標上で定義されている場合
+bool is_SSIGA(const information *info)
+{
+	return Total_mesh >= 2 && info->c.ANALYSIS_MODE_2 == 0;
+}
+
+
+static FILE *open_input(const char *filename)
+{
+	FILE *fp = fopen(filename, "r");
+	if (fp == NULL)
+	{
+		printf("Error: Cannot open input file %s\n", filename);
+		exit(1);
+	}
+	return fp;
+}
+
+
+// 入力ファイルのスキップをする関数
+static void skip_tokens(FILE *fp, long n)
+{
+	for (long i = 0; i < n; i++)
+	{
+		if (fscanf(fp, "%*s") == EOF)
+		{
+			printf("Error: unexpected end of input file\n");
+			exit(1);
+		}
+	}
+}
+
+
+static void check_SSIGA_local(int tm, int Total_Load)
+{
+	if (tm >= 2)
+	{
+		printf("Error: SSIGA supports only one local mesh (mesh %d found)\n", tm);
+		exit(1);
+	}
+	if (Total_Load != 0)
+	{
+		printf("Error: SSIGA local mesh (mesh %d) must not have loads (Total_Load = %d)\n", tm, Total_Load);
+		exit(1);
+	}
+}
+
+
+// SSIGA: 形状表現パッチ 1回目 (個数のみ)
+static void Get_Geometry_1_for_SSIGA(FILE *fp, information *info)
+{
+	char s[256];
+	int temp_i;
+	const int D = info->DIMENSION;
+
+	// ローカルパッチが属するグローバルパッチ番号
+	fscanf(fp, "%d", &temp_i);
+	fgets(s, 256, fp);
+	info->Global_local_patch = temp_i;
+	printf("Global patch number, the local patch belongs to = %d\n", info->Global_local_patch);
+
+	// 形状表現のパッチ数
+	fscanf(fp, "%d", &temp_i);
+	fgets(s, 256, fp);
+	info->Geo_Total_patch_on_mesh = temp_i;
+	const int No_Patch = temp_i;
+	printf("Geometry patch on mesh = %d\n", info->Geo_Total_patch_on_mesh);
+
+	// 形状表現の制御点数
+	fscanf(fp, "%d", &temp_i);
+	fgets(s, 256, fp);
+	info->Geo_Total_Control_Point_on_mesh = temp_i;
+	printf("Geometry Control point on mesh = %d\n", info->Geo_Total_Control_Point_on_mesh);
+
+	// 各方向の次数 (スキップ)
+	skip_tokens(fp, (long)No_Patch * D);
+
+	// ノット数
+	info->Geo_Total_Knot_on_mesh = 0;
+	for (int i = 0; i < No_Patch * D; i++)
+	{
+		fscanf(fp, "%d", &temp_i);
+		info->Geo_Total_Knot_on_mesh += temp_i;
+	}
+
+	// 各パッチ各方向の制御点数
+	for (int i = 0; i < No_Patch; i++)
+	{
+		int cp_in_patch = 1;
+		for (int j = 0; j < D; j++)
+		{
+			fscanf(fp, "%d", &temp_i);
+			cp_in_patch *= temp_i;
+		}
+		MAX_CP += cp_in_patch;
+	}
+}
+
+
+// SSIGA: 形状表現パッチ 2回目
+static void Get_Geometry_2_for_SSIGA(FILE *fp, information *info)
+{
+	char s[256];
+	int temp_i;
+	double temp_d;
+	const int D = info->DIMENSION;
+
+	// ローカルパッチが属するグローバルパッチ番号 / パッチ数 / 制御点数 (1回目で読み込み済み)
+	for (int i = 0; i < 3; i++)
+	{
+		fscanf(fp, "%d", &temp_i);
+		fgets(s, 256, fp);
+	}
+	const int No_Patch = info->Geo_Total_patch_on_mesh;
+	const int Total_Control_Point = info->Geo_Total_Control_Point_on_mesh;
+
+	// 各方向の次数
+	for (int i = 0; i < No_Patch; i++)
+	{
+		for (int j = 0; j < D; j++)
+		{
+			fscanf(fp, "%d", &temp_i);
+			info->Geo_Order[i * D + j] = temp_i;
+			if (MAX_ORDER < temp_i)
+				MAX_ORDER = temp_i;
+			printf("Geo_Order[%d] = %d\n", i * D + j, temp_i);
+		}
+	}
+
+	// ノット数
+	for (int i = 0; i < No_Patch; i++)
+	{
+		for (int j = 0; j < D; j++)
+		{
+			fscanf(fp, "%d", &temp_i);
+			info->Geo_No_knot[i * D + j] = temp_i;
+			if (MAX_KNOT < temp_i)
+				MAX_KNOT = temp_i;
+			info->Geo_Total_Knot_to_patch_dim[i * D + j + 1] = info->Geo_Total_Knot_to_patch_dim[i * D + j] + temp_i;
+			printf("Geo_No_knot[%d] = %d\n", i * D + j, temp_i);
+		}
+	}
+
+	// 各パッチ各方向の制御点数
+	for (int i = 0; i < No_Patch; i++)
+	{
+		info->Geo_No_Control_point_in_patch[i] = 1;
+		for (int j = 0; j < D; j++)
+		{
+			fscanf(fp, "%d", &temp_i);
+			info->Geo_No_Control_point[i * D + j] = temp_i;
+			info->Geo_No_Control_point_in_patch[i] *= temp_i;
+			printf("Geo_No_Control_point[%d] = %d\n", i * D + j, temp_i);
+		}
+		info->Geo_Total_Control_Point_to_patch[i + 1] = info->Geo_Total_Control_Point_to_patch[i] + info->Geo_No_Control_point_in_patch[i];
+		printf("Geo_No_Control_point_in_patch[%d] = %d\n", i, info->Geo_No_Control_point_in_patch[i]);
+	}
+
+	// パッチコネクティビティ
+	for (int i = 0; i < No_Patch; i++)
+	{
+		for (int j = 0; j < info->Geo_No_Control_point_in_patch[i]; j++)
+		{
+			fscanf(fp, "%d", &temp_i);
+			if (temp_i < 0 || temp_i >= Total_Control_Point)
+			{
+				printf("Error: geometry control point number %d is out of range\n", temp_i);
+				exit(1);
+			}
+			info->Geo_Patch_Control_point[info->Geo_Total_Control_Point_to_patch[i] + j] = temp_i;
+		}
+	}
+
+	// 境界条件の件数 (形状表現には境界条件をかけないので読み飛ばす)
+	skip_tokens(fp, 3);
+
+	// ノットベクトル
+	for (int i = 0; i < No_Patch; i++)
+		for (int j = 0; j < D; j++)
+			for (int k = 0; k < info->Geo_No_knot[i * D + j]; k++)
+			{
+				fscanf(fp, "%lf", &temp_d);
+				info->Geo_Position_Knots[info->Geo_Total_Knot_to_patch_dim[i * D + j] + k] = temp_d;
+			}
+
+	// 要素数, 要素あたりの制御点数
+	int Total_Element = 0;
+	for (int i = 0; i < No_Patch; i++)
+	{
+		int ele_n = 1, cp_on_ele = 1;
+		for (int j = 0; j < D; j++)
+		{
+			ele_n *= info->Geo_No_Control_point[i * D + j] - info->Geo_Order[i * D + j];
+			cp_on_ele *= info->Geo_Order[i * D + j] + 1;
+		}
+		Total_Element += ele_n;
+		info->Geo_No_Control_point_ON_ELEMENT[i] = cp_on_ele;
+		printf("Geo_No_Control_point_ON_ELEMENT[%d] = %d\n", i, cp_on_ele);
+	}
+	info->Geo_Total_Element_on_mesh = Total_Element;
+	printf("Geo_Total_Element_on_mesh = %d\n", Total_Element);
+
+	// 節点座標 (グローバルパッチのパラメータ空間上の座標と重み)
+	for (int i = 0; i < Total_Control_Point; i++)
+	{
+		fscanf(fp, "%d", &temp_i);
+		if (temp_i < 0 || temp_i >= Total_Control_Point)
+		{
+			printf("Error: geometry control point number %d is out of range\n", temp_i);
+			exit(1);
+		}
+		for (int j = 0; j < D + 1; j++)
+		{
+			fscanf(fp, "%lf", &temp_d);
+			info->Geo_Node_Coordinate[temp_i * (D + 1) + j] = temp_d;
+		}
+	}
+
+	for (int i = 0; i < No_Patch; i++)
+	{
+		int cp_to_patch = info->Geo_Total_Control_Point_to_patch[i];
+		for (int j = 0; j < info->Geo_No_Control_point_in_patch[i]; j++)
+		{
+			int connectivity = info->Geo_Patch_Control_point[cp_to_patch + j] * (D + 1);
+			info->Control_Coord_x_geo[cp_to_patch + j] = info->Geo_Node_Coordinate[connectivity];
+			info->Control_Coord_y_geo[cp_to_patch + j] = info->Geo_Node_Coordinate[connectivity + 1];
+			if (D == 3)
+				info->Control_Coord_z_geo[cp_to_patch + j] = info->Geo_Node_Coordinate[connectivity + 2];
+			info->Control_Weight_geo[cp_to_patch + j] = info->Geo_Node_Coordinate[connectivity + D];
+		}
+	}
+}
+
+
+// Read file 1st time (IGA / SIGA / SSIGA 共通)
 void Get_Input_1(int tm, const char *filename, information *info)
 {
 	char s[256];
@@ -419,7 +697,8 @@ void Get_Input_1(int tm, const char *filename, information *info)
 
 	int i, j;
 
-	FILE *fp = fopen(filename, "r");
+	FILE *fp = open_input(filename);
+	const bool ssiga_local = is_SSIGA(info) && tm >= 1;
 
 	// DIMENSION
 	fscanf(fp, "%d", &temp_i);
@@ -456,14 +735,7 @@ void Get_Input_1(int tm, const char *filename, information *info)
 	printf("Total_Control_Point_to_mesh[%d] = %d\n", tm, info->Total_Control_Point_to_mesh[tm]);
 
 	// 各方向の次数(スキップ)
-	for (i = 0; i < No_Patch; i++)
-	{
-		for (j = 0; j < info->DIMENSION; j++)
-		{
-			fscanf(fp, "%d", &temp_i);
-		}
-	}
-	fgets(s, 256, fp);
+	skip_tokens(fp, (long)No_Patch * info->DIMENSION);
 
 	// ノット数
 	info->Total_Knot_to_mesh[tm + 1] = info->Total_Knot_to_mesh[tm];
@@ -476,38 +748,23 @@ void Get_Input_1(int tm, const char *filename, information *info)
 		}
 	}
 
-	// 各パッチ各方向のコントロールポイント数(スキップ)
+	// 各パッチ各方向のコントロールポイント数
+	long total_cp_in_patch = 0;
 	for (i = 0; i < No_Patch; i++)
 	{
+		int temp_MAX_CP = 1;
 		for (j = 0; j < info->DIMENSION; j++)
 		{
 			fscanf(fp, "%d", &temp_i);
 			CP[i * info->DIMENSION + j] = temp_i;
-		}
-
-		int temp_MAX_CP = 1;
-		for (j = 0; j < info->DIMENSION; j++)
-		{
-			temp_MAX_CP *= CP[i * info->DIMENSION + j];
+			temp_MAX_CP *= temp_i;
 		}
 		MAX_CP += temp_MAX_CP;
+		total_cp_in_patch += temp_MAX_CP;
 	}
-	fgets(s, 256, fp);
 
 	// パッチコネクティビティ(スキップ)
-	for (i = 0; i < info->Total_Patch_on_mesh[tm]; i++)
-	{
-		int temp_MAX_CP = 1;
-		for (j = 0; j < info->DIMENSION; j++)
-		{
-			temp_MAX_CP *= CP[i * info->DIMENSION + j];
-		}
-		for (j = 0; j < temp_MAX_CP; j++)
-		{
-			fscanf(fp, "%d", &temp_i);
-		}
-	}
-	fgets(s, 256, fp);
+	skip_tokens(fp, total_cp_in_patch);
 
 	// 境界条件
 	int Total_Constraint, Total_Load, Total_DistributeForce;
@@ -520,13 +777,24 @@ void Get_Input_1(int tm, const char *filename, information *info)
 	printf("Total_Load = %d\n", Total_Load);
 	printf("Total_DistributedForce = %d\n", Total_DistributeForce);
 
+	// SSIGA ローカルメッシュ: 本体を読み飛ばして形状表現の個数を読む
+	if (ssiga_local)
+	{
+		check_SSIGA_local(tm, Total_Load);
+		const long dist_tokens = (info->DIMENSION == 2) ? 9 : 15;
+		skip_tokens(fp, info->Total_Knot_to_mesh[tm + 1] - info->Total_Knot_to_mesh[tm]); // ノットベクトル
+		skip_tokens(fp, 3L * Total_Constraint);                                             // 拘束
+		skip_tokens(fp, dist_tokens * Total_DistributeForce);                               // 分布荷重
+		Get_Geometry_1_for_SSIGA(fp, info);
+	}
+
 	printf("\n");
 
 	fclose(fp);
 }
 
 
-// Read file 2nd time
+// Read file 2nd time (IGA / SIGA / SSIGA 共通)
 void Get_Input_2(int tm, const char *filename, information *info)
 {
 	char s[256];
@@ -535,7 +803,10 @@ void Get_Input_2(int tm, const char *filename, information *info)
 
 	int i, j, k;
 
-	FILE *fp = fopen(filename, "r");
+	FILE *fp = open_input(filename);
+	const bool ssiga_local = is_SSIGA(info) && tm >= 1;
+	const int D = info->DIMENSION;
+	const int patch_offset = info->Total_Patch_to_mesh[tm];
 
 	// DIMENSION(スキップ)
 	fscanf(fp, "%d", &temp_i);
@@ -558,134 +829,99 @@ void Get_Input_2(int tm, const char *filename, information *info)
 	// 各方向の次数
 	for (i = 0; i < No_Patch; i++)
 	{
-		for (j = 0; j < info->DIMENSION; j++)
+		for (j = 0; j < D; j++)
 		{
 			fscanf(fp, "%d", &temp_i);
-			info->Order[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j] = temp_i;
+			info->Order[(i + patch_offset) * D + j] = temp_i;
 			if (MAX_ORDER < temp_i)
-			{
 				MAX_ORDER = temp_i;
-			}
-			printf("Order[%d] = %d\n", (i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j, info->Order[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j]);
+			printf("Order[%d] = %d\n", (i + patch_offset) * D + j, temp_i);
 		}
 	}
-	fgets(s, 256, fp);
 
 	// ノット数
 	for (i = 0; i < No_Patch; i++)
 	{
-		for (j = 0; j < info->DIMENSION; j++)
+		for (j = 0; j < D; j++)
 		{
 			fscanf(fp, "%d", &temp_i);
-			info->No_knot[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j] = temp_i;
+			info->No_knot[(i + patch_offset) * D + j] = temp_i;
 			if (MAX_KNOT < temp_i)
-			{
 				MAX_KNOT = temp_i;
-			}
-			info->Total_Knot_to_patch_dim[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j + 1] = info->Total_Knot_to_patch_dim[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j] + temp_i;
-			printf("No_knot[%d] = %d\n", (i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j, info->No_knot[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j]);
+			info->Total_Knot_to_patch_dim[(i + patch_offset) * D + j + 1] = info->Total_Knot_to_patch_dim[(i + patch_offset) * D + j] + temp_i;
+			printf("No_knot[%d] = %d\n", (i + patch_offset) * D + j, temp_i);
 		}
 	}
-	fgets(s, 256, fp);
 
 	// 各パッチ各方向のコントロールポイント数
 	for (i = 0; i < No_Patch; i++)
 	{
-		for (j = 0; j < info->DIMENSION; j++)
+		int p = i + patch_offset;
+		info->No_Control_point_in_patch[p] = 1;
+		for (j = 0; j < D; j++)
 		{
 			fscanf(fp, "%d", &temp_i);
-			info->No_Control_point[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j] = temp_i;
-			printf("No_Control_point[%d] = %d\n", (i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j, info->No_Control_point[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j]);
+			info->No_Control_point[p * D + j] = temp_i;
+			info->No_Control_point_in_patch[p] *= temp_i;
+			printf("No_Control_point[%d] = %d\n", p * D + j, temp_i);
 		}
-	}
-	fgets(s, 256, fp);
-
-	for (i = 0; i < No_Patch; i++)
-	{
-		info->No_Control_point_in_patch[i + info->Total_Patch_to_mesh[tm]] = 1;
+		info->Total_Control_Point_to_patch[p + 1] = info->Total_Control_Point_to_patch[p] + info->No_Control_point_in_patch[p];
 	}
 
 	for (i = 0; i < No_Patch; i++)
 	{
-		for (j = 0; j < info->DIMENSION; j++)
+		int p = i + patch_offset;
+		for (j = 0; j < D; j++)
 		{
-			info->No_Control_point_in_patch[i + info->Total_Patch_to_mesh[tm]] *= info->No_Control_point[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j];
-		}
-	}
-
-	for (i = 0; i < No_Patch; i++)
-	{
-		info->Total_Control_Point_to_patch[i + info->Total_Patch_to_mesh[tm] + 1] = info->Total_Control_Point_to_patch[i + info->Total_Patch_to_mesh[tm]] + info->No_Control_point_in_patch[i + info->Total_Patch_to_mesh[tm]];
-	}
-
-	for (i = 0; i < No_Patch; i++)
-	{
-		for (j = 0; j < info->DIMENSION; j++)
-		{
-			if (info->No_knot[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j] != info->No_Control_point[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j] + info->Order[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j] + 1)
+			if (info->No_knot[p * D + j] != info->No_Control_point[p * D + j] + info->Order[p * D + j] + 1)
 			{
 				printf("wrong relationship between the number of knot vector and the number of control_point \n");
 				printf("in mesh_No.%d in patch_No.%d direction:%d\n", tm, i, j);
 			}
 		}
-	}
-
-	for (i = 0; i < No_Patch; i++)
-	{
-		printf("No_Control_point_in_patch[%d] = %d\t", i + info->Total_Patch_to_mesh[tm], info->No_Control_point_in_patch[i + info->Total_Patch_to_mesh[tm]]);
+		printf("No_Control_point_in_patch[%d] = %d\t", p, info->No_Control_point_in_patch[p]);
 	}
 	printf("\n");
 
 	// パッチコネクティビティ
 	for (i = 0; i < No_Patch; i++)
 	{
-		for (j = 0; j < info->No_Control_point_in_patch[i + info->Total_Patch_to_mesh[tm]]; j++)
+		int p = i + patch_offset;
+		for (j = 0; j < info->No_Control_point_in_patch[p]; j++)
 		{
 			fscanf(fp, "%d", &temp_i);
-			info->Patch_Control_point[info->Total_Control_Point_to_patch[i + info->Total_Patch_to_mesh[tm]] + j] = temp_i;
-			if (tm > 0)
-			{
-				info->Patch_Control_point[info->Total_Control_Point_to_patch[i + info->Total_Patch_to_mesh[tm]] + j] += info->Total_Control_Point_to_mesh[tm];
-			}
+			info->Patch_Control_point[info->Total_Control_Point_to_patch[p] + j] = temp_i + info->Total_Control_Point_to_mesh[tm];
 		}
 	}
-	fgets(s, 256, fp);
 
-	// 境界条件(スキップ)
+	// 境界条件の件数
 	int Total_Constraint, Total_Load, Total_DistributeForce;
 	fscanf(fp, "%d %d %d", &Total_Constraint, &Total_Load, &Total_DistributeForce);
 	fgets(s, 256, fp);
 
 	// ノットベクトルの読み込み
 	for (i = 0; i < No_Patch; i++)
-	{
-		for (j = 0; j < info->DIMENSION; j++)
-		{
-			for (k = 0; k < info->No_knot[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j]; k++)
+		for (j = 0; j < D; j++)
+			for (k = 0; k < info->No_knot[(i + patch_offset) * D + j]; k++)
 			{
 				fscanf(fp, "%lf", &temp_d);
-				info->Position_Knots[info->Total_Knot_to_patch_dim[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + j] + k] = temp_d;
+				info->Position_Knots[info->Total_Knot_to_patch_dim[(i + patch_offset) * D + j] + k] = temp_d;
 			}
-		}
-	}
 	fgets(s, 256, fp);
 
+	// 要素数, 要素あたりの制御点数
 	int Total_Element = 0;
 	for (i = 0; i < No_Patch; i++)
 	{
-		if (info->DIMENSION == 2)
+		int p = i + patch_offset;
+		int ele_n = 1, cp_on_ele = 1;
+		for (j = 0; j < D; j++)
 		{
-			Total_Element += (info->No_Control_point[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 0] - info->Order[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 0])
-						   * (info->No_Control_point[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 1] - info->Order[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 1]);
-			info->No_Control_point_ON_ELEMENT[i + info->Total_Patch_to_mesh[tm]] = (info->Order[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 0] + 1) * (info->Order[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 1] + 1);
+			ele_n *= info->No_Control_point[p * D + j] - info->Order[p * D + j];
+			cp_on_ele *= info->Order[p * D + j] + 1;
 		}
-		else if (info->DIMENSION == 3)
-		{
-			Total_Element += (info->No_Control_point[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 0] - info->Order[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 0])
-						   * (info->No_Control_point[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 1] - info->Order[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 1])
-						   * (info->No_Control_point[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 2] - info->Order[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 2]);
-			info->No_Control_point_ON_ELEMENT[i + info->Total_Patch_to_mesh[tm]] = (info->Order[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 0] + 1) * (info->Order[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 1] + 1) * (info->Order[(i + info->Total_Patch_to_mesh[tm]) * info->DIMENSION + 2] + 1);
-		}
+		Total_Element += ele_n;
+		info->No_Control_point_ON_ELEMENT[p] = cp_on_ele;
 	}
 	printf("Total_Element = %d\n", Total_Element);
 	info->Total_Element_on_mesh[tm] = Total_Element;
@@ -693,72 +929,64 @@ void Get_Input_2(int tm, const char *filename, information *info)
 	printf("Total_Element_on_mesh[%d] = %d\n", tm, info->Total_Element_on_mesh[tm]);
 
 	for (i = 0; i < No_Patch; i++)
-	{
-		printf("No_Control_point_ON_ELEMENT[%d] = %d\n", i + info->Total_Patch_to_mesh[tm], info->No_Control_point_ON_ELEMENT[i + info->Total_Patch_to_mesh[tm]]);
-	}
+		printf("No_Control_point_ON_ELEMENT[%d] = %d\n", i + patch_offset, info->No_Control_point_ON_ELEMENT[i + patch_offset]);
 
-	// 節点座標
-	for (i = 0; i < Total_Control_Point; i++)
+	// 節点座標 (SSIGA の場合、変位表現にはローカルの制御点がない)
+	if (!ssiga_local)
 	{
-		fscanf(fp, "%d", &temp_i);
-		for (j = 0; j < info->DIMENSION + 1; j++)
+		for (i = 0; i < Total_Control_Point; i++)
 		{
-			fscanf(fp, "%lf", &temp_d);
-			info->Node_Coordinate[(temp_i + info->Total_Control_Point_to_mesh[tm]) * (info->DIMENSION + 1) + j] = temp_d;
-		}
-	}
-
-	for (i = 0; i < No_Patch; i++)
-	{
-		int cp_to_patch = info->Total_Control_Point_to_patch[i + info->Total_Patch_to_mesh[tm]];
-		for (j = 0; j < info->No_Control_point_in_patch[i + info->Total_Patch_to_mesh[tm]]; j++)
-		{
-			int connectivity = info->Patch_Control_point[cp_to_patch + j] * (info->DIMENSION + 1);
-			if (info->DIMENSION == 2)
+			fscanf(fp, "%d", &temp_i);
+			for (j = 0; j < D + 1; j++)
 			{
-				info->Control_Coord_x[cp_to_patch + j] = info->Node_Coordinate[connectivity];
-				info->Control_Coord_y[cp_to_patch + j] = info->Node_Coordinate[connectivity + 1];
-				info->Control_Weight[cp_to_patch + j] = info->Node_Coordinate[connectivity + 2];
-			}
-			else if (info->DIMENSION == 3)
-			{
-				info->Control_Coord_x[cp_to_patch + j] = info->Node_Coordinate[connectivity];
-				info->Control_Coord_y[cp_to_patch + j] = info->Node_Coordinate[connectivity + 1];
-				info->Control_Coord_z[cp_to_patch + j] = info->Node_Coordinate[connectivity + 2];
-				info->Control_Weight[cp_to_patch + j] = info->Node_Coordinate[connectivity + 3];
+				fscanf(fp, "%lf", &temp_d);
+				info->Node_Coordinate[(temp_i + info->Total_Control_Point_to_mesh[tm]) * (D + 1) + j] = temp_d;
 			}
 		}
+
+		for (i = 0; i < No_Patch; i++)
+		{
+			int cp_to_patch = info->Total_Control_Point_to_patch[i + patch_offset];
+			for (j = 0; j < info->No_Control_point_in_patch[i + patch_offset]; j++)
+			{
+				int connectivity = info->Patch_Control_point[cp_to_patch + j] * (D + 1);
+				info->Control_Coord_x[cp_to_patch + j] = info->Node_Coordinate[connectivity];
+				info->Control_Coord_y[cp_to_patch + j] = info->Node_Coordinate[connectivity + 1];
+				if (D == 3)
+					info->Control_Coord_z[cp_to_patch + j] = info->Node_Coordinate[connectivity + 2];
+				info->Control_Weight[cp_to_patch + j] = info->Node_Coordinate[connectivity + D];
+			}
+		}
+		fgets(s, 256, fp);
 	}
-	fgets(s, 256, fp);
 
 	// 拘束
 	for (i = 0; i < Total_Constraint; i++)
 	{
-		fscanf(fp, "%d %d %lf",
-			   &info->Constraint_Node_Dir[(i + info->Total_Constraint_to_mesh[tm]) * 2 + 0],
-			   &info->Constraint_Node_Dir[(i + info->Total_Constraint_to_mesh[tm]) * 2 + 1],
-			   &info->Value_of_Constraint[i + info->Total_Constraint_to_mesh[tm]]);
-		info->Constraint_Node_Dir[(i + info->Total_Constraint_to_mesh[tm]) * 2 + 0] = info->Constraint_Node_Dir[(i + info->Total_Constraint_to_mesh[tm]) * 2 + 0] + info->Total_Control_Point_to_mesh[tm];
+		int id = i + info->Total_Constraint_to_mesh[tm];
+		fscanf(fp, "%d %d %lf", &info->Constraint_Node_Dir[id * 2 + 0], &info->Constraint_Node_Dir[id * 2 + 1], &info->Value_of_Constraint[id]);
+		info->Constraint_Node_Dir[id * 2 + 0] += info->Total_Control_Point_to_mesh[tm];
 	}
-	fgets(s, 256, fp);
+	if (Total_Constraint > 0)
+		fgets(s, 256, fp);
 
 	// 荷重
 	for (i = 0; i < Total_Load; i++)
 	{
-		fscanf(fp, "%d %d %lf",
-			   &info->Load_Node_Dir[(i + info->Total_Load_to_mesh[tm]) * 2 + 0],
-			   &info->Load_Node_Dir[(i + info->Total_Load_to_mesh[tm]) * 2 + 1],
-			   &info->Value_of_Load[i + info->Total_Load_to_mesh[tm]]);
-		info->Load_Node_Dir[(i + info->Total_Load_to_mesh[tm]) * 2 + 0] = info->Load_Node_Dir[(i + info->Total_Load_to_mesh[tm]) * 2 + 0] + info->Total_Control_Point_to_mesh[tm];
+		int id = i + info->Total_Load_to_mesh[tm];
+		fscanf(fp, "%d %d %lf", &info->Load_Node_Dir[id * 2 + 0], &info->Load_Node_Dir[id * 2 + 1], &info->Value_of_Load[id]);
+		info->Load_Node_Dir[id * 2 + 0] += info->Total_Control_Point_to_mesh[tm];
 
 		printf("Load_Node_Dir[%d]= %d Load_Node_Dir[%d]= %d Value_of_Load[%d] = %le\n",
-			   (i + info->Total_Load_to_mesh[tm]) * 2 + 0, info->Load_Node_Dir[(i + info->Total_Load_to_mesh[tm]) * 2 + 0],
-			   (i + info->Total_Load_to_mesh[tm]) * 2 + 1, info->Load_Node_Dir[(i + info->Total_Load_to_mesh[tm]) * 2 + 1],
-			   i + info->Total_Load_to_mesh[tm], info->Value_of_Load[i + info->Total_Load_to_mesh[tm]]);
+			   id * 2 + 0, info->Load_Node_Dir[id * 2 + 0],
+			   id * 2 + 1, info->Load_Node_Dir[id * 2 + 1],
+			   id, info->Value_of_Load[id]);
 	}
-	fgets(s, 256, fp);
+	if (Total_Load > 0)
+		fgets(s, 256, fp);
 
-	if (info->DIMENSION == 2)
+	// 分布荷重
+	if (D == 2)
 	{
 		int type_load, iPatch, iCoord;
 		double val_Coord, Range_Coord[2], Coeff_Dist_Load[3];
@@ -768,21 +996,21 @@ void Get_Input_2(int tm, const char *filename, information *info)
 			fscanf(fp, "%d %d %d %lf %lf %lf %lf %lf %lf", &type_load, &iPatch, &iCoord, &val_Coord, &Range_Coord[0], &Range_Coord[1], &Coeff_Dist_Load[0], &Coeff_Dist_Load[1], &Coeff_Dist_Load[2]);
 			printf("Distibuted load number: %d\n", i);
 			printf("type_load: %d iPatch: %d iCoord: %d val_Coord: %le Range_Coord: %le %le\nCoef_Dist_Load: %le %le %le\n",
-					type_load, iPatch, iCoord, val_Coord, Range_Coord[0], Range_Coord[1], Coeff_Dist_Load[0], Coeff_Dist_Load[1], Coeff_Dist_Load[2]);
+				   type_load, iPatch, iCoord, val_Coord, Range_Coord[0], Range_Coord[1], Coeff_Dist_Load[0], Coeff_Dist_Load[1], Coeff_Dist_Load[2]);
 
-			// for S-IGA
-			info->type_load_array[i + info->Total_DistributeForce_to_mesh[tm]] = type_load;
-			info->iPatch_array[i + info->Total_DistributeForce_to_mesh[tm]] = iPatch;
-			info->iCoord_array[i + info->Total_DistributeForce_to_mesh[tm]] = iCoord;
-			info->val_Coord_array[i + info->Total_DistributeForce_to_mesh[tm]] = val_Coord;
-			info->Range_Coord_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 2 + 0] = Range_Coord[0];
-			info->Range_Coord_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 2 + 1] = Range_Coord[1];
-			info->Coeff_Dist_Load_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 3 + 0] = Coeff_Dist_Load[0];
-			info->Coeff_Dist_Load_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 3 + 1] = Coeff_Dist_Load[1];
-			info->Coeff_Dist_Load_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 3 + 2] = Coeff_Dist_Load[2];
+			int id = i + info->Total_DistributeForce_to_mesh[tm];
+			info->type_load_array[id] = type_load;
+			info->iPatch_array[id] = iPatch;
+			info->iCoord_array[id] = iCoord;
+			info->val_Coord_array[id] = val_Coord;
+			info->Range_Coord_array[id * 2 + 0] = Range_Coord[0];
+			info->Range_Coord_array[id * 2 + 1] = Range_Coord[1];
+			info->Coeff_Dist_Load_array[id * 3 + 0] = Coeff_Dist_Load[0];
+			info->Coeff_Dist_Load_array[id * 3 + 1] = Coeff_Dist_Load[1];
+			info->Coeff_Dist_Load_array[id * 3 + 2] = Coeff_Dist_Load[2];
 		}
 	}
-	else if (info->DIMENSION == 3)
+	else if (D == 3)
 	{
 		int type_load, iPatch, iCoord, jCoord;
 		double val_Coord, iRange_Coord[2], jRange_Coord[2], iCoeff_Dist_Load[3], jCoeff_Dist_Load[3];
@@ -792,28 +1020,35 @@ void Get_Input_2(int tm, const char *filename, information *info)
 			fscanf(fp, "%d %d %d %d %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &type_load, &iPatch, &iCoord, &jCoord, &val_Coord, &iRange_Coord[0], &iRange_Coord[1], &jRange_Coord[0], &jRange_Coord[1], &iCoeff_Dist_Load[0], &iCoeff_Dist_Load[1], &iCoeff_Dist_Load[2], &jCoeff_Dist_Load[0], &jCoeff_Dist_Load[1], &jCoeff_Dist_Load[2]);
 			printf("Distibuted load number: %d\n", i);
 			printf("type_load: %d iPatch: %d iCoord: %d jCoord: %d val_Coord: %le\nRange_Coord: %le %le %le %le\nCoef_Dist_Load: %le %le %le %le %le %le\n",
-					type_load, iPatch, iCoord, jCoord, val_Coord,
-					iRange_Coord[0], iRange_Coord[1], jRange_Coord[0], jRange_Coord[1],
-					iCoeff_Dist_Load[0], iCoeff_Dist_Load[1], iCoeff_Dist_Load[2], jCoeff_Dist_Load[0], jCoeff_Dist_Load[1], jCoeff_Dist_Load[2]);
+				   type_load, iPatch, iCoord, jCoord, val_Coord,
+				   iRange_Coord[0], iRange_Coord[1], jRange_Coord[0], jRange_Coord[1],
+				   iCoeff_Dist_Load[0], iCoeff_Dist_Load[1], iCoeff_Dist_Load[2], jCoeff_Dist_Load[0], jCoeff_Dist_Load[1], jCoeff_Dist_Load[2]);
 
-			// for S-IGA
-			info->type_load_array[i + info->Total_DistributeForce_to_mesh[tm]] = type_load;
-			info->iPatch_array[i + info->Total_DistributeForce_to_mesh[tm]] = iPatch;
-			info->iCoord_array[i + info->Total_DistributeForce_to_mesh[tm]] = iCoord;
-			info->jCoord_array[i + info->Total_DistributeForce_to_mesh[tm]] = jCoord;
-			info->val_Coord_array[i + info->Total_DistributeForce_to_mesh[tm]] = val_Coord;
-			info->Range_Coord_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 4 + 0] = iRange_Coord[0];
-			info->Range_Coord_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 4 + 1] = iRange_Coord[1];
-			info->Range_Coord_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 4 + 2] = jRange_Coord[0];
-			info->Range_Coord_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 4 + 3] = jRange_Coord[1];
-			info->Coeff_Dist_Load_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 6 + 0] = iCoeff_Dist_Load[0];
-			info->Coeff_Dist_Load_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 6 + 1] = iCoeff_Dist_Load[1];
-			info->Coeff_Dist_Load_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 6 + 2] = iCoeff_Dist_Load[2];
-			info->Coeff_Dist_Load_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 6 + 3] = jCoeff_Dist_Load[0];
-			info->Coeff_Dist_Load_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 6 + 4] = jCoeff_Dist_Load[1];
-			info->Coeff_Dist_Load_array[(i + info->Total_DistributeForce_to_mesh[tm]) * 6 + 5] = jCoeff_Dist_Load[2];
+			int id = i + info->Total_DistributeForce_to_mesh[tm];
+			info->type_load_array[id] = type_load;
+			info->iPatch_array[id] = iPatch;
+			info->iCoord_array[id] = iCoord;
+			info->jCoord_array[id] = jCoord;
+			info->val_Coord_array[id] = val_Coord;
+			info->Range_Coord_array[id * 4 + 0] = iRange_Coord[0];
+			info->Range_Coord_array[id * 4 + 1] = iRange_Coord[1];
+			info->Range_Coord_array[id * 4 + 2] = jRange_Coord[0];
+			info->Range_Coord_array[id * 4 + 3] = jRange_Coord[1];
+			info->Coeff_Dist_Load_array[id * 6 + 0] = iCoeff_Dist_Load[0];
+			info->Coeff_Dist_Load_array[id * 6 + 1] = iCoeff_Dist_Load[1];
+			info->Coeff_Dist_Load_array[id * 6 + 2] = iCoeff_Dist_Load[2];
+			info->Coeff_Dist_Load_array[id * 6 + 3] = jCoeff_Dist_Load[0];
+			info->Coeff_Dist_Load_array[id * 6 + 4] = jCoeff_Dist_Load[1];
+			info->Coeff_Dist_Load_array[id * 6 + 5] = jCoeff_Dist_Load[2];
 		}
 	}
+	if (Total_DistributeForce > 0)
+		fgets(s, 256, fp);
+
+	// SSIGA ローカルメッシュ: 形状表現
+	if (ssiga_local)
+		Get_Geometry_2_for_SSIGA(fp, info);
+
 	fclose(fp);
 }
 
@@ -1136,6 +1371,280 @@ void Make_INC(information *info)
 				setDistLoad(tm, iPatch, iCoord, jCoord, val_Coord, iRange_Coord, jRange_Coord, type_load, iCoeff_Dist_Load, jCoeff_Dist_Load, info);
 			}
 		}
+	}
+}
+
+
+// SSIGAローカル形状表現のためのINC作成
+void Make_INC_for_local_geometric(information *info)
+{
+	int tm;
+	int Total_mesh_geo = 1;		// ジオメトリ表現のメッシュは一個だけ
+
+	for (tm = 0; tm < Total_mesh_geo; tm++)
+	{
+		int b, B, h, n, o, p, q, x, y, z;
+		int e, i, j, k, l, ii, jj, kk, kkk, iiloc, jjloc, kkloc, r = 0;
+		int No_Patch = info->Geo_Total_patch_on_mesh;
+		int Total_Patch_to_Now = info->Geo_Total_patch_to_mesh;
+		int Total_Element = info->Geo_Total_Element_on_mesh;
+		int Total_Element_to_Now = info->Geo_Total_Element_to_mesh;
+
+
+		if (info->DIMENSION == 2)
+		{
+			e = 0;
+			for (l = 0; l < No_Patch; l++)
+			{
+				i = 0;
+				int patch = l + Total_Patch_to_Now;
+				for (jj = 0; jj < info->Geo_No_Control_point[patch * info->DIMENSION + 1]; jj++)
+				{
+					for (ii = 0; ii < info->Geo_No_Control_point[patch * info->DIMENSION + 0]; ii++)
+					{
+						info->Geo_INC[patch * info->Geo_Total_Control_Point_on_mesh * info->DIMENSION + info->Geo_Patch_Control_point[info->Geo_Total_Control_Point_to_patch[patch] + i] * info->DIMENSION + 0] = ii;
+						info->Geo_INC[patch * info->Geo_Total_Control_Point_on_mesh * info->DIMENSION + info->Geo_Patch_Control_point[info->Geo_Total_Control_Point_to_patch[patch] + i] * info->DIMENSION + 1] = jj;
+
+						if (ii >= info->Geo_Order[patch * info->DIMENSION + 0] && jj >= info->Geo_Order[patch * info->DIMENSION + 1])
+						{
+							for (jjloc = 0; jjloc <= info->Geo_Order[patch * info->DIMENSION + 1]; jjloc++)
+							{
+								for (iiloc = 0; iiloc <= info->Geo_Order[patch * info->DIMENSION + 0]; iiloc++)
+								{
+									B = info->Geo_Patch_Control_point[info->Geo_Total_Control_Point_to_patch[patch] + i - jjloc * info->Geo_No_Control_point[patch * info->DIMENSION + 0] - iiloc];
+									b = jjloc * (info->Geo_Order[patch * info->DIMENSION + 0] + 1) + iiloc;
+									info->Geo_Controlpoint_of_Element[(e + Total_Element_to_Now) * MAX_NO_CP_ON_ELEMENT + b] = B;
+								}
+							}
+							info->Geo_Element_patch[e + Total_Element_to_Now] = patch;
+							info->Geo_Element_mesh[e + Total_Element_to_Now] = tm;
+							e++;
+						}
+						i++;
+					}
+				}
+			}
+		}
+		else if (info->DIMENSION == 3)
+		{
+			e = 0;
+			for (l = 0; l < No_Patch; l++)
+			{
+				i = 0;
+				int patch = l + Total_Patch_to_Now;
+				for (kk = 0; kk < info->Geo_No_Control_point[patch * info->DIMENSION + 2]; kk++)
+				{
+					for (jj = 0; jj < info->Geo_No_Control_point[patch * info->DIMENSION + 1]; jj++)
+					{
+						for (ii = 0; ii < info->Geo_No_Control_point[patch * info->DIMENSION + 0]; ii++)
+						{
+							info->Geo_INC[patch * info->Geo_Total_Control_Point_on_mesh * info->DIMENSION + info->Geo_Patch_Control_point[info->Geo_Total_Control_Point_to_patch[patch] + i] * info->DIMENSION + 0] = ii;
+							info->Geo_INC[patch * info->Geo_Total_Control_Point_on_mesh * info->DIMENSION + info->Geo_Patch_Control_point[info->Geo_Total_Control_Point_to_patch[patch] + i] * info->DIMENSION + 1] = jj;
+							info->Geo_INC[patch * info->Geo_Total_Control_Point_on_mesh * info->DIMENSION + info->Geo_Patch_Control_point[info->Geo_Total_Control_Point_to_patch[patch] + i] * info->DIMENSION + 2] = kk;
+
+							if (ii >= info->Geo_Order[patch * info->DIMENSION + 0] && jj >= info->Geo_Order[patch * info->DIMENSION + 1] && kk >= info->Geo_Order[patch * info->DIMENSION + 2])
+							{
+								for (kkloc = 0; kkloc <= info->Geo_Order[patch * info->DIMENSION + 2]; kkloc++)
+								{
+									for (jjloc = 0; jjloc <= info->Geo_Order[patch * info->DIMENSION + 1]; jjloc++)
+									{
+										for (iiloc = 0; iiloc <= info->Geo_Order[patch * info->DIMENSION + 0]; iiloc++)
+										{
+											B = info->Geo_Patch_Control_point[info->Geo_Total_Control_Point_to_patch[patch] + i - kkloc * info->Geo_No_Control_point[patch * info->DIMENSION + 0] * info->Geo_No_Control_point[patch * info->DIMENSION + 1] - jjloc * info->Geo_No_Control_point[patch * info->DIMENSION + 0] - iiloc];
+											b = kkloc * (info->Geo_Order[patch * info->DIMENSION + 0] + 1) * (info->Geo_Order[patch * info->DIMENSION + 1] + 1) + jjloc * (info->Geo_Order[patch * info->DIMENSION + 0] + 1) + iiloc;
+											info->Geo_Controlpoint_of_Element[(e + Total_Element_to_Now) * MAX_NO_CP_ON_ELEMENT + b] = B;
+										}
+									}
+								}
+								info->Geo_Element_patch[e + Total_Element_to_Now] = patch;
+								info->Geo_Element_mesh[e + Total_Element_to_Now] = tm;
+								e++;
+							}
+							i++;
+						}
+					}
+				}
+			}
+		}
+
+		// for SS-IGA line_No_real_elementの初期化
+		for (l = 0; l < No_Patch; l++)
+		{
+			int patch = l + Total_Patch_to_Now;
+			for (j = 0; j < info->DIMENSION; j++)
+			{
+				info->Geo_line_No_real_element[patch * info->DIMENSION + j] = 0;
+			}
+		}
+
+		for (l = 0; l < No_Patch; l++)
+		{
+			int patch = l + Total_Patch_to_Now;
+			for (j = 0; j < info->DIMENSION; j++)
+			{
+				info->Geo_line_No_Total_element[patch * info->DIMENSION + j] = info->Geo_No_knot[patch * info->DIMENSION + j] - 2 * info->Geo_Order[patch * info->DIMENSION + j] - 1;
+
+				for (kkk = info->Geo_Order[patch * info->DIMENSION + j]; kkk < info->Geo_No_knot[patch * info->DIMENSION + j] - info->Geo_Order[patch * info->DIMENSION + j] - 1; kkk++)
+				{
+					info->Geo_difference[info->Geo_Total_Knot_to_patch_dim[patch * info->DIMENSION + j] + kkk - info->Geo_Order[patch * info->DIMENSION + j]]
+						= info->Geo_Position_Knots[info->Geo_Total_Knot_to_patch_dim[patch * info->DIMENSION + j] + kkk + 1] - info->Geo_Position_Knots[info->Geo_Total_Knot_to_patch_dim[patch * info->DIMENSION + j] + kkk];
+					if (info->Geo_difference[info->Geo_Total_Knot_to_patch_dim[patch * info->DIMENSION + j] + kkk - info->Geo_Order[patch * info->DIMENSION + j]] != 0)
+					{
+						info->Geo_line_No_real_element[patch * info->DIMENSION + j]++;
+					}
+				}
+			}
+		}
+
+		// 要素に行番号, 列番号をつける
+		for (h = 0; h < Total_Element; h++)
+		{
+			info->Geo_Total_element_all_ID[h] = 0;
+		}
+
+		if (info->DIMENSION == 2)
+		{
+			i = 0;
+			for (l = 0; l < No_Patch; l++)
+			{
+				int patch = l + Total_Patch_to_Now;
+				for (y = 0; y < info->Geo_line_No_Total_element[patch * info->DIMENSION + 1]; y++)
+				{
+					for (x = 0; x < info->Geo_line_No_Total_element[patch * info->DIMENSION + 0]; x++)
+					{
+						info->Geo_ENC[(i + info->Geo_Total_Element_to_mesh) * info->DIMENSION + 0] = x;
+						info->Geo_ENC[(i + info->Geo_Total_Element_to_mesh) * info->DIMENSION + 1] = y;
+						i++;
+					}
+				}
+			}
+		}
+		else if (info->DIMENSION == 3)
+		{
+			i = 0;
+			for (l = 0; l < No_Patch; l++)
+			{
+				int patch = l + Total_Patch_to_Now;
+				for (z = 0; z < info->Geo_line_No_Total_element[patch * info->DIMENSION + 2]; z++)
+				{
+					for (y = 0; y < info->Geo_line_No_Total_element[patch * info->DIMENSION + 1]; y++)
+					{
+						for (x = 0; x < info->Geo_line_No_Total_element[patch * info->DIMENSION + 0]; x++)
+						{
+							info->Geo_ENC[(i + info->Geo_Total_Element_to_mesh) * info->DIMENSION + 0] = x;
+							info->Geo_ENC[(i + info->Geo_Total_Element_to_mesh) * info->DIMENSION + 1] = y;
+							info->Geo_ENC[(i + info->Geo_Total_Element_to_mesh) * info->DIMENSION + 2] = z;
+							i++;
+						}
+					}
+				}
+			}
+		}
+
+		// 必要な要素の行と列の番号を求める
+		for (j = 0; j < info->DIMENSION; j++)
+		{
+			for (l = 0; l < No_Patch; l++)
+			{
+				e = 0;
+				int patch = l + Total_Patch_to_Now;
+				for (k = 0; k < info->Geo_line_No_Total_element[patch * info->DIMENSION + j]; k++)
+				{
+					if (info->Geo_difference[info->Geo_Total_Knot_to_patch_dim[patch * info->DIMENSION + j] + k] != 0)
+					{
+						info->Geo_real_element_line[patch * (info->Geo_Total_Element_on_mesh * info->DIMENSION) + e * info->DIMENSION + j] = k;
+						e++;
+					}
+				}
+			}
+		}
+
+		// 必要な要素列上の要素のIDを1にする
+		if (info->DIMENSION == 2)
+		{
+			for (n = 0; n < Total_Element; n++)
+			{
+				int ele = n + Total_Element_to_Now;
+				for (p = 0; p < info->Geo_line_No_real_element[info->Geo_Element_patch[ele] * info->DIMENSION + 0]; p++)
+				{
+					if (info->Geo_ENC[ele * info->DIMENSION + 0] == info->Geo_real_element_line[info->Geo_Element_patch[ele] * (info->Geo_Total_Element_on_mesh * info->DIMENSION) + p * info->DIMENSION + 0])
+					{
+						for (q = 0; q < info->Geo_line_No_real_element[info->Geo_Element_patch[ele] * info->DIMENSION + 1]; q++)
+						{
+							if (info->Geo_ENC[ele * info->DIMENSION + 1] == info->Geo_real_element_line[info->Geo_Element_patch[ele] * (info->Geo_Total_Element_on_mesh * info->DIMENSION) + q * info->DIMENSION + 1])
+							{
+								info->Geo_Total_element_all_ID[n]++;
+							}
+						}
+					}
+				}
+
+				// IDが1の要素に番号を振る
+				if (info->Geo_Total_element_all_ID[n] == 1)
+				{
+					info->Geo_real_element[r + info->Geo_real_Total_Element_to_mesh] = ele;
+					info->Geo_real_El_No_on_mesh[tm * info->Geo_Total_Element_on_mesh + r] = ele;
+					r++;
+				}
+			}
+
+			// for S-IGA real_Total_Elementの初期化
+			int real_Total_Element = 0;
+
+			for (l = 0; l < No_Patch; l++)
+			{
+				int patch = l + Total_Patch_to_Now;
+				real_Total_Element += info->Geo_line_No_real_element[patch * info->DIMENSION + 0] * info->Geo_line_No_real_element[patch * info->DIMENSION + 1];
+			}
+			info->Geo_real_Total_Element_on_mesh = real_Total_Element;
+			info->Geo_real_Total_Element_to_mesh = info->Geo_real_Total_Element_to_mesh + real_Total_Element;
+		}
+		else if (info->DIMENSION == 3)
+		{
+			for (n = 0; n < Total_Element; n++)
+			{
+				int ele = n + Total_Element_to_Now;
+				for (o = 0; o < info->Geo_line_No_real_element[info->Geo_Element_patch[ele] * info->DIMENSION + 0]; o++)
+				{
+					if (info->Geo_ENC[ele * info->DIMENSION + 0] == info->Geo_real_element_line[info->Geo_Element_patch[ele] * (info->Geo_Total_Element_on_mesh * info->DIMENSION) + o * info->DIMENSION + 0])
+					{
+						for (p = 0; p < info->Geo_line_No_real_element[info->Geo_Element_patch[ele] * info->DIMENSION + 1]; p++)
+						{
+							if (info->Geo_ENC[ele * info->DIMENSION + 1] == info->Geo_real_element_line[info->Geo_Element_patch[ele] * (info->Geo_Total_Element_on_mesh * info->DIMENSION) + p * info->DIMENSION + 1])
+							{
+								for (q = 0; q < info->Geo_line_No_real_element[info->Geo_Element_patch[ele] * info->DIMENSION + 2]; q++)
+								{
+									if (info->Geo_ENC[ele * info->DIMENSION + 2] == info->Geo_real_element_line[info->Geo_Element_patch[ele] * (info->Geo_Total_Element_on_mesh * info->DIMENSION) + q * info->DIMENSION + 2])
+									{
+										info->Geo_Total_element_all_ID[n]++;
+									}
+								}
+							}
+						}
+					}
+				}
+
+				// IDが1の要素に番号を振る
+				if (info->Geo_Total_element_all_ID[n] == 1)
+				{
+					info->Geo_real_element[r + info->Geo_real_Total_Element_to_mesh] = ele;
+					info->Geo_real_El_No_on_mesh[tm * info->Geo_Total_Element_on_mesh + r] = ele;
+					r++;
+				}
+			}
+
+			// for S-IGA real_Total_Elementの初期化
+			int real_Total_Element = 0;
+
+			for (l = 0; l < No_Patch; l++)
+			{
+				int patch = l + Total_Patch_to_Now;
+				real_Total_Element += info->Geo_line_No_real_element[patch * info->DIMENSION + 0] * info->Geo_line_No_real_element[patch * info->DIMENSION + 1] * info->Geo_line_No_real_element[patch * info->DIMENSION + 2];
+			}
+			info->Geo_real_Total_Element_on_mesh = real_Total_Element;
+			info->Geo_real_Total_Element_to_mesh = info->Geo_real_Total_Element_to_mesh + real_Total_Element;
+		}
+
 	}
 }
 
@@ -1996,12 +2505,39 @@ void setDistLoad(int current_mesh, int patch, int coord_i, int coord_j, double t
 }
 
 
+// 要素のパラメータ座標からパッチのパラメータ座標を計算する関数
+void trans_ele_patch_coord(double* xi_patch, const double* xi_elem, int patch_num, int ele_num, information* info)
+{
+	for (int i = 0; i < info->DIMENSION; i++)
+	{
+		int knot_start = info->Total_Knot_to_patch_dim[patch_num * info->DIMENSION + i] + info->Order[patch_num * info->DIMENSION + i] + info->ENC[ele_num * info->DIMENSION + i];
+		double knot_front = info->Position_Knots[knot_start];
+		double knot_back  = info->Position_Knots[knot_start + 1];
+		xi_patch[i] = (xi_elem[i] + 1.0) / 2.0 * (knot_back - knot_front) + knot_front;
+	}
+}
+
+
+// ローカル形状表現の要素のパラメータ座標からローカルパッチのパラメータ座標を計算する関数
+void geo_trans_ele_patch_coord(double* xi_patch, const double* xi_elem, int patch_num, int ele_num, information* info)
+{
+	for (int i = 0; i < info->DIMENSION; i++)
+	{
+		int knot_start = info->Geo_Total_Knot_to_patch_dim[patch_num * info->DIMENSION + i] + info->Geo_Order[patch_num * info->DIMENSION + i] + info->Geo_ENC[ele_num * info->DIMENSION + i];
+		double knot_front = info->Geo_Position_Knots[knot_start];
+		double knot_back  = info->Geo_Position_Knots[knot_start + 1];
+		xi_patch[i] = (xi_elem[i] + 1.0) / 2.0 * (knot_back - knot_front) + knot_front;
+	}
+}
+
+
 // search element
 int ele_check(int patch_n, double *para_coord, information *info)
 {
 	int line[MAX_DIMENSION] = {0};
 	for (int i = 0; i < info->DIMENSION; i++)
 	{
+		line[i] = -1;
 		int line_counter = 0;
 		for (int j = 0; j < info->No_Control_point[patch_n * info->DIMENSION + i] - info->Order[patch_n * info->DIMENSION + i]; j++)
 		{
@@ -2030,6 +2566,7 @@ int ele_check(int patch_n, double *para_coord, information *info)
 
 			line_counter++;
 		}
+		if (line[i] < 0) return ERROR;
 	}
 
 	int ele = 0;
@@ -2050,11 +2587,77 @@ int ele_check(int patch_n, double *para_coord, information *info)
 }
 
 
+// ローカルのパラメータ空間座標を与えると、ローカル形状表現の要素を得る
+int geo_ele_check(int patch_n, double *para_coord, information *info)
+{
+	int line[MAX_DIMENSION];
+	for (int i = 0; i < info->DIMENSION; i++)
+	{
+		line[i] = -1;
+		int line_counter = 0;
+		for (int j = 0; j < info->Geo_No_Control_point[patch_n * info->DIMENSION + i] - info->Geo_Order[patch_n * info->DIMENSION + i]; j++)
+		{
+			double knot_front = info->Geo_Position_Knots[info->Geo_Total_Knot_to_patch_dim[patch_n * info->DIMENSION + i] + info->Geo_Order[patch_n * info->DIMENSION + i] + j];
+			double knot_back = info->Geo_Position_Knots[info->Geo_Total_Knot_to_patch_dim[patch_n * info->DIMENSION + i] + info->Geo_Order[patch_n * info->DIMENSION + i] + j + 1];
+
+			if (j == 0 && fabs(knot_front - para_coord[i]) < MERGE_ERROR)
+			{
+				para_coord[i] = knot_front;
+				line[i] = line_counter;
+				break;
+			}
+
+			if (fabs(knot_back - para_coord[i]) < MERGE_ERROR)
+			{
+				para_coord[i] = knot_back;
+				line[i] = line_counter;
+				break;
+			}
+
+			if (knot_front < para_coord[i] && para_coord[i] < knot_back)
+			{
+				line[i] = line_counter;
+				break;
+			}
+
+			line_counter++;
+		}
+		if (line[i] < 0) return ERROR;
+	}
+
+	int ele = 0;
+	if (info->DIMENSION == 2)
+		ele = line[0] + line[1] * info->Geo_line_No_Total_element[patch_n * info->DIMENSION + 0];
+	else if (info->DIMENSION == 3)
+		ele = line[0] + line[1] * info->Geo_line_No_Total_element[patch_n * info->DIMENSION + 0] + line[2] * info->Geo_line_No_Total_element[patch_n * info->DIMENSION + 0] * info->Geo_line_No_Total_element[patch_n * info->DIMENSION + 1];
+
+	for (int i = 0; i < patch_n; i++)
+	{
+		int ele_in_patch = 1;
+		for (int j = 0; j < info->DIMENSION; j++)
+			ele_in_patch *= (info->Geo_No_Control_point[i * info->DIMENSION + j] - info->Geo_Order[i * info->DIMENSION + j]);
+		ele += ele_in_patch;
+	}
+
+	return ele;
+}
+
+
 void tilde_coord(double *xi_tilde, double *xi, int patch_num, int ele_num, information *info)
 {
 	for (int i = 0; i < info->DIMENSION; i++)
 	{
 		xi_tilde[i] = -1.0 + 2.0 * (xi[i] - info->Position_Knots[info->Total_Knot_to_patch_dim[patch_num * info->DIMENSION + i] + info->Order[patch_num * info->DIMENSION + i] + info->ENC[ele_num * info->DIMENSION + i]]) / (info->Position_Knots[info->Total_Knot_to_patch_dim[patch_num * info->DIMENSION + i] + info->Order[patch_num * info->DIMENSION + i] + info->ENC[ele_num * info->DIMENSION + i] + 1] - info->Position_Knots[info->Total_Knot_to_patch_dim[patch_num * info->DIMENSION + i] + info->Order[patch_num * info->DIMENSION + i] + info->ENC[ele_num * info->DIMENSION + i]]);
+	}
+}
+
+
+// ローカル形状表現用の要素パラメータ座標変換
+void geo_tilde_coord(double *xi_tilde, double *xi, int patch_num, int ele_num, information *info)
+{
+	for (int i = 0; i < info->DIMENSION; i++)
+	{
+		xi_tilde[i] = -1.0 + 2.0 * (xi[i] - info->Geo_Position_Knots[info->Geo_Total_Knot_to_patch_dim[patch_num * info->DIMENSION + i] + info->Geo_Order[patch_num * info->DIMENSION + i] + info->Geo_ENC[ele_num * info->DIMENSION + i]]) / (info->Geo_Position_Knots[info->Geo_Total_Knot_to_patch_dim[patch_num * info->DIMENSION + i] + info->Geo_Order[patch_num * info->DIMENSION + i] + info->Geo_ENC[ele_num * info->DIMENSION + i] + 1] - info->Geo_Position_Knots[info->Geo_Total_Knot_to_patch_dim[patch_num * info->DIMENSION + i] + info->Geo_Order[patch_num * info->DIMENSION + i] + info->Geo_ENC[ele_num * info->DIMENSION + i]]);
 	}
 }
 
@@ -3531,7 +4134,9 @@ void Make_coupled_K_EL_locbase(int El_No_loc, int El_No_glo, double *coupled_K_E
 		if (!(info->gp[El_No_loc].isOverlay()[i] && info->gp[El_No_loc].opp_ele()[i] == El_No_glo))
 			continue;
 
-		double J = Make_B_Matrix_anypoint(El_No_loc, B, &info->gp[El_No_loc].para()[i * info->DIMENSION], info);
+		double J;
+		if (!is_SSIGA(info)) J = Make_B_Matrix_anypoint(El_No_loc, B, &info->gp[El_No_loc].para()[i * info->DIMENSION], info);
+		else				 J = Make_B_Matrix_anypoint_for_SSIGA(El_No_loc, B, &info->gp[El_No_loc].para()[i * info->DIMENSION], info);
 		Make_B_Matrix_anypoint(El_No_glo, BG, &info->gp[El_No_loc].opp_para_tilde()[i * info->DIMENSION], info);
 
 		// BGTDBLJの計算
@@ -3658,7 +4263,8 @@ void Make_coupled_K_EL_globase(int El_No_loc, int El_No_glo, double *coupled_K_E
 			continue;
 
 		double J = Make_B_Matrix_anypoint(El_No_glo, B, &info->gp[El_No_glo].para()[i * info->DIMENSION], info);
-		Make_B_Matrix_anypoint(El_No_loc, BL, &info->gp[El_No_glo].opp_para_tilde()[i * info->DIMENSION], info);
+		if (!is_SSIGA(info)) Make_B_Matrix_anypoint(El_No_loc, BL, &info->gp[El_No_glo].opp_para_tilde()[i * info->DIMENSION], info);
+		else				 Make_B_component_small_strain_for_SSIGA(El_No_loc, BL, &info->gp[El_No_glo].opp_para_tilde()[i * info->DIMENSION], info);
 
 		// BGTDBLJの計算
 		coupled_BDBJ(KIEL_SIZE_glo, KIEL_SIZE_loc, BL, B, J, K1, info);
@@ -3741,6 +4347,203 @@ double Make_B_Matrix_anypoint(int El_No, double *B, double *Local_coord, informa
 				b[i * MAX_NO_CP_ON_ELEMENT + j] = 0.0;
 				for (k = 0; k < info->DIMENSION; k++)
 					b[i * MAX_NO_CP_ON_ELEMENT + j] += a_3x3[k][i] * dR[j * info->DIMENSION + k];
+			}
+		}
+
+		for (i = 0; i < info->No_Control_point_ON_ELEMENT[info->Element_patch[El_No]]; i++)
+		{
+			B[0 * MAX_KIEL_SIZE + 3 * i]     = b[0 * MAX_NO_CP_ON_ELEMENT + i];
+			B[0 * MAX_KIEL_SIZE + 3 * i + 1] = 0.0;
+			B[0 * MAX_KIEL_SIZE + 3 * i + 2] = 0.0;
+
+			B[1 * MAX_KIEL_SIZE + 3 * i]     = 0.0;
+			B[1 * MAX_KIEL_SIZE + 3 * i + 1] = b[1 * MAX_NO_CP_ON_ELEMENT + i];
+			B[1 * MAX_KIEL_SIZE + 3 * i + 2] = 0.0;
+
+			B[2 * MAX_KIEL_SIZE + 3 * i]     = 0.0;
+			B[2 * MAX_KIEL_SIZE + 3 * i + 1] = 0.0;
+			B[2 * MAX_KIEL_SIZE + 3 * i + 2] = b[2 * MAX_NO_CP_ON_ELEMENT + i];
+
+			B[3 * MAX_KIEL_SIZE + 3 * i]     = b[1 * MAX_NO_CP_ON_ELEMENT + i];
+			B[3 * MAX_KIEL_SIZE + 3 * i + 1] = b[0 * MAX_NO_CP_ON_ELEMENT + i];
+			B[3 * MAX_KIEL_SIZE + 3 * i + 2] = 0.0;
+
+			B[4 * MAX_KIEL_SIZE + 3 * i]     = 0.0;
+			B[4 * MAX_KIEL_SIZE + 3 * i + 1] = b[2 * MAX_NO_CP_ON_ELEMENT + i];
+			B[4 * MAX_KIEL_SIZE + 3 * i + 2] = b[1 * MAX_NO_CP_ON_ELEMENT + i];
+
+			B[5 * MAX_KIEL_SIZE + 3 * i]     = b[2 * MAX_NO_CP_ON_ELEMENT + i];
+			B[5 * MAX_KIEL_SIZE + 3 * i + 1] = 0.0;
+			B[5 * MAX_KIEL_SIZE + 3 * i + 2] = b[0 * MAX_NO_CP_ON_ELEMENT + i];
+		}
+
+		return J;
+	}
+
+	return ERROR;
+}
+
+
+double Make_B_Matrix_anypoint_for_SSIGA(int El_No, double *B, double *Local_coord, information *info)
+{
+	double J = 0.0;
+	double a_2x2[4], a_3x3[9];
+	double b_2x2[4], b_3x3[9];
+	double c_2x2[4], c_3x3[9];
+
+	thread_local double *b = (double *)malloc(sizeof(double) * info->DIMENSION * MAX_NO_CP_ON_ELEMENT);
+
+	int i, j, k;
+
+	vector<double> para_geo(info->DIMENSION); // ローカル形状要素パラメータ座標
+	vector<double> para_glo(info->DIMENSION); // グローバル要素パラメータ座標
+
+	int ele_geo = trans_local_para_to_local_geo_para(ele_disp, para_disp, para_geo.data(), info);
+	int ele_glo = trans_local_para_to_global_para(ele_disp, para_disp, para_glo.data(), info);
+
+	vector<double> R_disp(MAX_NO_CP_ON_ELEMENT);
+	vector<double> R_geo(MAX_NO_CP_ON_ELEMENT);
+	vector<double> R_glo(MAX_NO_CP_ON_ELEMENT);
+	vector<double> dR_disp(MAX_NO_CP_ON_ELEMENT * info->DIMENSION);
+	vector<double> dR_geo(MAX_NO_CP_ON_ELEMENT * info->DIMENSION);
+	vector<double> dR_glo(MAX_NO_CP_ON_ELEMENT * info->DIMENSION);
+
+	Bspline_shape_and_dshape(R_disp.data(), dR_disp.data(), para_disp, ele_disp, true, info);
+	geo_shape_and_dshape(R_geo.data(), dR_geo.data(), para_geo.data(), ele_geo, false, info);
+	shape_and_dshape(R_glo.data(), dR_glo.data(), para_glo.data(), ele_glo, false, info);
+
+	// 変位要素空間の微分によって生じる定数
+	for (int i = 0; i < info->DIMENSION; i++)
+	{
+		double coef = dShapeFunc_from_paren(i, ele_disp, info);
+		for (int j = 0; j < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[ele_geo]]; j++)
+			dR_geo[j * info->DIMENSION + i] *= coef;
+	}
+
+	if (info->DIMENSION == 2)
+	{
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->DIMENSION; j++)
+			{
+				a_2x2[i * 2 + j] = 0.0;
+				for (int k = 0; k < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[ele_geo]]; k++)
+				{
+					int id = info->Geo_Controlpoint_of_Element[ele_geo * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + i;
+					a_2x2[i * 2 + j] += dR_geo[k * info->DIMENSION + j] * info->Geo_Node_Coordinate[id];
+				}
+			}
+		}
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->DIMENSION; j++)
+			{
+				b_2x2[i * 2 + j] = 0.0;
+				for (int k = 0; k < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_glo]]; k++)
+				{
+					int id = info->Controlpoint_of_Element[ele_glo * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + i;
+					b_2x2[i * 2 + j] += dR_glo[k * info->DIMENSION + j] * info->Node_Coordinate[id];
+				}
+			}
+		}
+        for (int i = 0; i < 2; i++)
+        {
+			for (int j = 0; j < 2; j++)
+            {
+				c_2x2[i * 2 + j] = 0.0;
+				for (int k = 0; k < 2; k++)
+                {
+                    c_2x2[i * 2 + j] += b_2x2[i * 2 + k] * dR_disp[k * 2 + j];
+                }
+            }
+        }
+
+		if (return_mode == 2 && out_c_matrix != nullptr)
+		{
+			for (int i = 0; i < 4; i++)
+				out_c_matrix[i] = c_2x2[i];
+		}
+
+		J = InverseMatrix_2x2(c_2x2);
+
+		for (i = 0; i < info->DIMENSION; i++)
+		{
+			for (j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[El_No]]; j++)
+			{
+				b[i * MAX_NO_CP_ON_ELEMENT + j] = 0.0;
+				for (k = 0; k < info->DIMENSION; k++)
+					b[i * MAX_NO_CP_ON_ELEMENT + j] += c_2x2[k][i] * dR[j * info->DIMENSION + k];
+			}
+		}
+
+		for (i = 0; i < info->No_Control_point_ON_ELEMENT[info->Element_patch[El_No]]; i++)
+		{
+			B[0 * MAX_KIEL_SIZE + 2 * i]     = b[0 * MAX_NO_CP_ON_ELEMENT + i];
+			B[0 * MAX_KIEL_SIZE + 2 * i + 1] = 0.0;
+
+			B[1 * MAX_KIEL_SIZE + 2 * i]     = 0.0;
+			B[1 * MAX_KIEL_SIZE + 2 * i + 1] = b[1 * MAX_NO_CP_ON_ELEMENT + i];
+
+			B[2 * MAX_KIEL_SIZE + 2 * i]     = b[1 * MAX_NO_CP_ON_ELEMENT + i];
+			B[2 * MAX_KIEL_SIZE + 2 * i + 1] = b[0 * MAX_NO_CP_ON_ELEMENT + i];
+		}
+
+		return J;
+
+	}
+	else if (info->DIMENSION == 3)
+	{
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->DIMENSION; j++)
+			{
+				a_3x3[i * 3 + j] = 0.0;
+				for (int k = 0; k < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[ele_geo]]; k++)
+				{
+					int id = info->Geo_Controlpoint_of_Element[ele_geo * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + i;
+					a_3x3[i * 3 + j] += dR_geo[k * info->DIMENSION + j] * info->Geo_Node_Coordinate[id];
+				}
+			}
+		}
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->DIMENSION; j++)
+			{
+				b_3x3[i * 3 + j] = 0.0;
+				for (int k = 0; k < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_glo]]; k++)
+				{
+					int id = info->Controlpoint_of_Element[ele_glo * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + i;
+					b_3x3[i * 3 + j] += dR_glo[k * info->DIMENSION + j] * info->Node_Coordinate[id];
+				}
+			}
+		}
+        for (int i = 0; i < 3; i++)
+        {
+			for (int j = 0; j < 3; j++)
+            {
+				c_3x3[i * 3 + j] = 0.0;
+				for (int k = 0; k < 3; k++)
+                {
+                    c_3x3[i * 3 + j] += b_3x3[i * 3 + k] * a_3x3[k * 3 + j];
+                }
+            }
+        }
+
+		if (return_mode == 2 && out_c_matrix != nullptr)
+		{
+			for (int i = 0; i < 9; i++)
+				out_c_matrix[i] = c_3x3[i];
+		}
+
+		J = InverseMatrix_3x3(c_3x3);
+
+		for (i = 0; i < info->DIMENSION; i++)
+		{
+			for (j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[El_No]]; j++)
+			{
+				b[i * MAX_NO_CP_ON_ELEMENT + j] = 0.0;
+				for (k = 0; k < info->DIMENSION; k++)
+					b[i * MAX_NO_CP_ON_ELEMENT + j] += c_3x3[k][i] * dR_disp[j * info->DIMENSION + k];
 			}
 		}
 

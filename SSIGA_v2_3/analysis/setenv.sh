@@ -10,8 +10,8 @@ else
     exit 1
 fi
 
-export OMP_NUM_THREADS=$(nproc)
-# export OMP_NUM_THREADS=20
+# export OMP_NUM_THREADS=$(nproc)
+export OMP_NUM_THREADS=10
 export OMP_PROC_BIND=close
 export OMP_PLACES=cores
 

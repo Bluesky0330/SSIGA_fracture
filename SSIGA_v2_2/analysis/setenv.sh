@@ -12,7 +12,7 @@ fi
 
 # スレッド数，バインディング，配置を設定
 # export OMP_NUM_THREADS=$(nproc)
-export OMP_NUM_THREADS=40
+export OMP_NUM_THREADS=15
 export OMP_PROC_BIND=close
 export OMP_PLACES=cores
 

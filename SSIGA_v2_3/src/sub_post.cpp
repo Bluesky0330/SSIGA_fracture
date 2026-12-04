@@ -654,7 +654,8 @@ void Output_Octree_subcell(information *info)
 void output_for_paraview_timestep(information *info, double factor)
 {
 	Init_viewer_info(info);
-	Make_info_for_viewer(info);
+	if (!is_SSIGA(info)) Make_info_for_viewer(info);
+	else				 Make_info_for_viewer_for_SSIGA(info);
 	Make_boundary_line(info);
 
 	static int point_on_element = 0;
@@ -4439,11 +4440,18 @@ void Make_average_points(vector<average_points> &ap, information *info)
 			temp_point[j] = point_array[point * info->DIMENSION + j];
 		}
 
-		vector<double> R(MAX_NO_CP_ON_ELEMENT);
-		shape_and_dshape(R.data(), temp_point, ce, info);
-		for (int j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[ce]]; j++)
-			for (int k = 0; k < info->DIMENSION; k++)
-				info->Connectivity_coord[i * info->DIMENSION + k] += R[j] * info->Node_Coordinate[info->Controlpoint_of_Element[ce * MAX_NO_CP_ON_ELEMENT + j] * (info->DIMENSION + 1) + k];
+		if (!is_SSIGA(info) || info->Element_patch[ce] < info->Total_Patch_on_mesh[0])
+		{
+			vector<double> R(MAX_NO_CP_ON_ELEMENT);
+			shape_and_dshape(R.data(), temp_point, ce, info);
+			for (int j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[ce]]; j++)
+				for (int k = 0; k < info->DIMENSION; k++)
+					info->Connectivity_coord[i * info->DIMENSION + k] += R[j] * info->Node_Coordinate[info->Controlpoint_of_Element[ce * MAX_NO_CP_ON_ELEMENT + j] * (info->DIMENSION + 1) + k];
+		}
+		else
+		{
+			physical_coord_for_SSIGA(ce, temp_point, &info->Connectivity_coord[i * info->DIMENSION], nullptr, info);
+		}
 
 		vector<distance_norm> dn;
 		for (size_t j = 0; j < info->Connectivity_all_ele[i].size(); j++)
@@ -4674,6 +4682,254 @@ void Make_info_for_viewer(information *info)
 				{
 					double d_glo = info->disp[info->Controlpoint_of_Element[element_glo * MAX_NO_CP_ON_ELEMENT + j] * info->DIMENSION + k];
 					info->disp_at_connectivity[i * info->DIMENSION + k] += R_glo[j] * d_glo;
+				}
+		}
+
+		for (int j = 0; j < ap[i].n; j++)
+		{
+			int e = ap[i].target_e[j];
+			int gp_num = ap[i].target_gp_num[j];
+
+			for (int l = 0; l < D_MATRIX_SIZE; l++)
+			{
+				info->elastic_strain_at_connectivity[i * N_STRESS + l] += info->gp[e].elastic_strain()[gp_num * D_MATRIX_SIZE + l] * ap[i].w[j];
+				info->stress_at_connectivity[i * N_STRESS + l] += info->gp[e].stress()[gp_num * D_MATRIX_SIZE + l] * ap[i].w[j];
+				info->back_stress_at_connectivity[i * N_STRESS + l] += info->gp[e].back_stress()[gp_num * D_MATRIX_SIZE + l] * ap[i].w[j];
+			}
+
+			info->vm_at_connectivity[i] += info->gp[e].equivalent_stress()[gp_num] * ap[i].w[j];
+			info->equivalent_plastic_strain_at_connectivity[i] += info->gp[e].equivalent_plastic_strain()[gp_num] * ap[i].w[j];
+			info->yield_stress_at_connectivity[i] += info->gp[e].yield_stress()[gp_num] * ap[i].w[j];
+		}
+
+		// hydrostatic stress
+		if (info->DIMENSION == 2)
+		{
+			cout << "Error: 2D is not implemented for hydrostatic stress." << endl;
+			exit(1);
+		}
+		else if (info->DIMENSION == 3)
+		{
+			for (int j = 0; j < info->DIMENSION; j++)
+				info->hs_at_connectivity[i] += info->stress_at_connectivity[i * N_STRESS + j];
+			info->hs_at_connectivity[i] /= 3.0;
+		}
+	}
+}
+
+
+void Make_info_for_viewer_for_SSIGA(information *info)
+{
+	gp_switch(true, info);
+
+	int point_on_element = pow_int(3, info->DIMENSION);
+	vector<double> point_array(point_on_element * info->DIMENSION);
+
+	// Make point in element
+	int counter = 0;
+	if (info->DIMENSION == 2)
+	{
+		// 0, 2, 8, 6, 1, 5, 7, 3, 4
+
+		// point 0
+		point_array[counter] = -1.0;		point_array[counter + 1] = -1.0;		counter += 2;
+		// point 1
+		point_array[counter] =  1.0;		point_array[counter + 1] = -1.0;		counter += 2;
+		// point 2
+		point_array[counter] =  1.0;		point_array[counter + 1] =  1.0;		counter += 2;
+		// point 3
+		point_array[counter] = -1.0;		point_array[counter + 1] =  1.0;		counter += 2;
+		// point 4
+		point_array[counter] =  0.0;		point_array[counter + 1] = -1.0;		counter += 2;
+		// point 5
+		point_array[counter] =  1.0;		point_array[counter + 1] =  0.0;		counter += 2;
+		// point 6
+		point_array[counter] =  0.0;		point_array[counter + 1] =  1.0;		counter += 2;
+		// point 7
+		point_array[counter] = -1.0;		point_array[counter + 1] =  0.0;		counter += 2;
+		// point 8
+		point_array[counter] =  0.0;		point_array[counter + 1] =  0.0;
+	}
+	else if (info->DIMENSION == 3)
+	{
+		// 0, 2, 8, 6, 18, 20, 26, 24, 1, 5, 7, 3, 19, 23, 25, 21, 9, 11, 17, 15, 12, 14, 10, 16, 4, 22, 13
+
+		// point 0
+		point_array[counter] = -1.0;		point_array[counter + 1] = -1.0;		point_array[counter + 2] = -1.0;		counter += 3;
+		// point 1
+		point_array[counter] =  1.0;		point_array[counter + 1] = -1.0;		point_array[counter + 2] = -1.0;		counter += 3;
+		// point 2
+		point_array[counter] =  1.0;		point_array[counter + 1] =  1.0;		point_array[counter + 2] = -1.0;		counter += 3;
+		// point 3
+		point_array[counter] = -1.0;		point_array[counter + 1] =  1.0;		point_array[counter + 2] = -1.0;		counter += 3;
+		// point 4
+		point_array[counter] = -1.0;		point_array[counter + 1] = -1.0;		point_array[counter + 2] =  1.0;		counter += 3;
+		// point 5
+		point_array[counter] =  1.0;		point_array[counter + 1] = -1.0;		point_array[counter + 2] =  1.0;		counter += 3;
+		// point 6
+		point_array[counter] =  1.0;		point_array[counter + 1] =  1.0;		point_array[counter + 2] =  1.0;		counter += 3;
+		// point 7
+		point_array[counter] = -1.0;		point_array[counter + 1] =  1.0;		point_array[counter + 2] =  1.0;		counter += 3;
+		// point 8
+		point_array[counter] =  0.0;		point_array[counter + 1] = -1.0;		point_array[counter + 2] = -1.0;		counter += 3;
+		// point 9
+		point_array[counter] =  1.0;		point_array[counter + 1] =  0.0;		point_array[counter + 2] = -1.0;		counter += 3;
+		// point 10
+		point_array[counter] =  0.0;		point_array[counter + 1] =  1.0;		point_array[counter + 2] = -1.0;		counter += 3;
+		// point 11
+		point_array[counter] = -1.0;		point_array[counter + 1] =  0.0;		point_array[counter + 2] = -1.0;		counter += 3;
+		// point 12
+		point_array[counter] =  0.0;		point_array[counter + 1] = -1.0;		point_array[counter + 2] =  1.0;		counter += 3;
+		// point 13
+		point_array[counter] =  1.0;		point_array[counter + 1] =  0.0;		point_array[counter + 2] =  1.0;		counter += 3;
+		// point 14
+		point_array[counter] =  0.0;		point_array[counter + 1] =  1.0;		point_array[counter + 2] =  1.0;		counter += 3;
+		// point 15
+		point_array[counter] = -1.0;		point_array[counter + 1] =  0.0;		point_array[counter + 2] =  1.0;		counter += 3;
+		// point 16
+		point_array[counter] = -1.0;		point_array[counter + 1] = -1.0;		point_array[counter + 2] =  0.0;		counter += 3;
+		// point 17
+		point_array[counter] =  1.0;		point_array[counter + 1] = -1.0;		point_array[counter + 2] =  0.0;		counter += 3;
+		// point 18
+		point_array[counter] =  1.0;		point_array[counter + 1] =  1.0;		point_array[counter + 2] =  0.0;		counter += 3;
+		// point 19
+		point_array[counter] = -1.0;		point_array[counter + 1] =  1.0;		point_array[counter + 2] =  0.0;		counter += 3;
+		// point 20
+		point_array[counter] = -1.0;		point_array[counter + 1] =  0.0;		point_array[counter + 2] =  0.0;		counter += 3;
+		// point 21
+		point_array[counter] =  1.0;		point_array[counter + 1] =  0.0;		point_array[counter + 2] =  0.0;		counter += 3;
+		// point 22
+		point_array[counter] =  0.0;		point_array[counter + 1] = -1.0;		point_array[counter + 2] =  0.0;		counter += 3;
+		// point 23
+		point_array[counter] =  0.0;		point_array[counter + 1] =  1.0;		point_array[counter + 2] =  0.0;		counter += 3;
+		// point 24
+		point_array[counter] =  0.0;		point_array[counter + 1] =  0.0;		point_array[counter + 2] = -1.0;		counter += 3;
+		// point 25
+		point_array[counter] =  0.0;		point_array[counter + 1] =  0.0;		point_array[counter + 2] =  1.0;		counter += 3;
+		// point 26
+		point_array[counter] =  0.0;		point_array[counter + 1] =  0.0;		point_array[counter + 2] =  0.0;
+	}
+
+	// make average points and weights, Connectivity_coord
+	static bool isInitialised = false;
+	static vector<average_points> ap(Total_connectivity);
+	if (!isInitialised)
+	{
+		Make_average_points(ap, info);
+		isInitialised = true;
+	}
+
+	#pragma omp parallel for
+	for (int i = 0; i < Total_connectivity; i++)
+	{
+		double temp_point[MAX_DIMENSION] = {0.0};
+		double temp_point_glo[MAX_DIMENSION] = {0.0};
+		double temp_para_glo[MAX_DIMENSION] = {0.0};
+		double temp_point_loc[MAX_DIMENSION] = {0.0};
+		double temp_para_loc[MAX_DIMENSION] = {0.0};
+
+		int element = info->Connectivity_ele[i];
+		int point = info->Connectivity_point[i];
+
+		// make temp_point
+		for (int j = 0; j < info->DIMENSION; j++)
+			temp_point[j] = point_array[point * info->DIMENSION + j];
+
+		// make physical coordinate, disp_at_connectivity
+		if (i < Total_connectivity_glo)
+		{
+			vector<double> R(MAX_NO_CP_ON_ELEMENT);
+			shape_and_dshape(R.data(), temp_point, element, info);
+			for (int j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[element]]; j++)
+				for (int k = 0; k < info->DIMENSION; k++)
+				{
+					double d = info->disp[info->Controlpoint_of_Element[element * MAX_NO_CP_ON_ELEMENT + j] * info->DIMENSION + k];
+					info->disp_at_connectivity[i * info->DIMENSION + k] += R[j] * d;
+				}
+		}
+		else if (i >= Total_connectivity_glo && Total_mesh > 1)
+		{
+			physical_coord_for_SSIGA(element, temp_point, &info->Connectivity_coord[i * info->DIMENSION], temp_para_glo, info);
+
+			vector<double> R_disp(MAX_NO_CP_ON_ELEMENT);
+			vector<double> bl(D_MATRIX_SIZE * MAX_KIEL_SIZE);
+			vector<double> u(MAX_KIEL_SIZE * info->DIMENSION, 0.0);
+			Bspline_shape_and_dshape(R_disp.data(), temp_point, element, info);
+			Make_B_Linear_small_strain(element, temp_point, bl.data(), info);
+
+			// displacement
+			for (int j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[element]]; j++)
+				for (int k = 0; k < info->DIMENSION; k++)
+				{
+					double d = info->Displacement[info->Controlpoint_of_Element[element * MAX_NO_CP_ON_ELEMENT + j] * info->DIMENSION + k];
+					info->disp_at_connectivity[i * info->DIMENSION + k] += R_disp[j] * d;
+					u[j * info->DIMENSION + k] = d;
+				}
+		}
+
+		// overlay global
+		int status_glo_overlay = 0;
+		if (i < Total_connectivity_glo && Total_mesh > 1 && info->Element_patch[element] == info->Global_local_patch)
+		{
+			double temp_point_patch[MAX_DIMENSION] = {0.0};
+			trans_ele_patch_coord(temp_point_patch, temp_point, info->Element_patch[element], element, info);
+
+			// make temp_point_glo
+			int itr_n = 0, loc_patch = 0;
+			for (int j = info->Total_Patch_to_mesh[1]; j < info->Total_Patch_to_mesh[Total_mesh]; j++)
+			{
+				itr_n = calc_local_patch_parameter_coord(temp_point_patch, j, temp_para_loc, info);
+				loc_patch = j;
+				if (itr_n != ERROR)
+				{
+					status_glo_overlay = 1;
+					break;
+				}
+			}
+
+			int element_loc = 0;
+			if (status_glo_overlay)
+			{
+				element_loc = ele_check(loc_patch, temp_para_loc, info);
+				tilde_coord(temp_point_loc, temp_para_loc, loc_patch, element_loc, info);
+			}
+
+			// overlay displacement
+			if (status_glo_overlay)
+			{
+				vector<double> R_loc(MAX_NO_CP_ON_ELEMENT);
+				vector<double> bl_loc(D_MATRIX_SIZE * MAX_KIEL_SIZE);
+				vector<double> u_loc(MAX_KIEL_SIZE * info->DIMENSION, 0.0);
+				Bspline_shape_and_dshape(R_loc.data(), temp_point_loc, element_loc, info);
+				Make_B_Linear_small_strain(element_loc, temp_point_loc, bl_loc.data(), info);
+				for (int j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[element_loc]]; j++)
+					for (int k = 0; k < info->DIMENSION; k++)
+					{
+						double d_loc = info->Displacement[info->Controlpoint_of_Element[element_loc * MAX_NO_CP_ON_ELEMENT + j] * info->DIMENSION + k];
+						info->disp_at_connectivity[i * info->DIMENSION + k] += R_loc[j] * d_loc;
+						u_loc[j * info->DIMENSION + k] = d_loc;
+					}
+			}
+		}
+
+		// overlay local
+		if (i >= Total_connectivity_glo && Total_mesh > 1)
+		{
+			int element_glo = ele_check(info->Global_local_patch, temp_para_glo, info);
+			tilde_coord(temp_point_glo, temp_para_glo, info->Global_local_patch, element_glo, info);
+
+			// overlay displacement
+			vector<double> R_glo(MAX_NO_CP_ON_ELEMENT);
+			vector<double> bl_glo(D_MATRIX_SIZE * MAX_KIEL_SIZE);
+			vector<double> u_glo(MAX_KIEL_SIZE * info->DIMENSION, 0.0);
+			shape_and_dshape(R_glo.data(), temp_point_glo, element_glo, info);
+			Make_B_Linear_small_strain(element_glo, temp_point_glo, bl_glo.data(), info);
+			for (int j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[element_glo]]; j++)
+				for (int k = 0; k < info->DIMENSION; k++)
+				{
+					double d_glo = info->Displacement[info->Controlpoint_of_Element[element_glo * MAX_NO_CP_ON_ELEMENT + j] * info->DIMENSION + k];
+					info->disp_at_connectivity[i * info->DIMENSION + k] += R_glo[j] * d_glo;
+					u_glo[j * info->DIMENSION + k] = d_glo;
 				}
 		}
 
@@ -5168,12 +5424,7 @@ void data_from_point(int line_overlaying_mesh_num, double *point, int delta, inf
 			distance_norm temp_dn;
 			temp_dn.e = target_e;
 			temp_dn.gp_num = j;
-			double GP_coord[MAX_DIMENSION] = {0.0};
-			vector<double> R(MAX_NO_CP_ON_ELEMENT);
-			shape_and_dshape(R.data(), &info->gp[target_e].para()[j * info->DIMENSION], target_e, info);
-			for (int k = 0; k < info->No_Control_point_ON_ELEMENT[info->Element_patch[target_e]]; k++)
-				for (int l = 0; l < info->DIMENSION; l++)
-					GP_coord[l] += R[k] * info->Node_Coordinate[info->Controlpoint_of_Element[target_e * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + l];
+			const double *GP_coord = &info->gp[target_e].coord()[j * info->DIMENSION];
 			for (int k = 0; k < info->DIMENSION; k++)
 				temp_dn.r += (GP_coord[k] - point[k]) * (GP_coord[k] - point[k]);
 			temp_dn.r = sqrt(temp_dn.r);
