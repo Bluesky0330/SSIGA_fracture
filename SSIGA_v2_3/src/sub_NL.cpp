@@ -2327,7 +2327,7 @@ double Make_B_component_small_strain(int ele, double *para, double *out_B_compon
 }
 
 
-double Make_B_component_small_strain_for_SSIGA((int ele, double *para, double *out_B_component, information *info))
+double Make_B_component_small_strain_for_SSIGA(int ele_disp, double *para_disp, double *out_B_component, information *info)
 {
 	double J = 0.0;
 	double a_2x2[4], a_3x3[9];
@@ -2953,6 +2953,147 @@ double Make_a_q(int ele, double *para, double *a_inv, information *info, int cra
 }
 
 
+double Make_a_q_for_SSIGA(int ele_disp, double *para_disp, double *a_inv, information *info, int crack_dir, double delta, bool coef_flag)
+{
+	double J = 0.0;
+	double a_2x2[4], a_3x3[9];
+	double b_2x2[4], b_3x3[9];
+	double c_2x2[4], c_3x3[9];
+
+	// パラメータ座標再定義　(para_dispはローカル変位要素のパラメータ座標)
+	vector<double> para_geo(info->DIMENSION); // ローカル形状要素パラメータ座標
+	vector<double> para_glo(info->DIMENSION); // グローバル要素パラメータ座標
+
+	// 要素番号の取得と座標系の変換
+	int ele_geo = trans_local_para_to_local_geo_para(ele_disp, para_disp, para_geo.data(), info);
+	int ele_glo = trans_local_para_to_global_para(ele_disp, para_disp, para_glo.data(), info);
+
+	vector<double> R_geo(MAX_NO_CP_ON_ELEMENT);
+	vector<double> R_glo(MAX_NO_CP_ON_ELEMENT);
+	vector<double> dR_geo(MAX_NO_CP_ON_ELEMENT * info->DIMENSION);
+	vector<double> dR_glo(MAX_NO_CP_ON_ELEMENT * info->DIMENSION);
+
+	geo_shape_and_dshape(R_geo.data(), dR_geo.data(), para_geo.data(), ele_geo, false, info);
+	shape_and_dshape(R_glo.data(), dR_glo.data(), para_glo.data(), ele_glo, false, info);
+
+	// 変位要素空間の微分によって生じる定数
+	if (coef_flag)
+	{
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			double coef = dShapeFunc_from_paren(i, ele_disp, info);
+			for (int j = 0; j < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[ele_geo]]; j++)
+				dR_geo[j * info->DIMENSION + i] *= coef;
+		}
+	}
+
+	// サブ要素空間の微分によって生じる定数
+	vector<double> coef(info->DIMENSION, 1.0);
+	if (coef_flag)
+		coef[crack_dir] = delta;
+	for (int i = 0; i < info->DIMENSION; i++)
+	{
+		for (int j = 0; j < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[ele_geo]]; j++)
+			dR_geo[j * info->DIMENSION + i] *= coef[i];
+	}
+
+	if (info->DIMENSION == 2)
+	{
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->DIMENSION; j++)
+			{
+				a_2x2[i * 2 + j] = 0.0;
+				for (int k = 0; k < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[ele_geo]]; k++)
+				{
+					int id0 = info->Geo_Controlpoint_of_Element[ele_geo * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + i;
+					a_2x2[i * 2 + j] += dR_geo[k * info->DIMENSION + j] * info->Geo_Node_Coordinate[id0];
+				}
+			}
+		}
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->DIMENSION; j++)
+			{
+				b_2x2[i * 2 + j] = 0.0;
+				for (int k = 0; k < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_glo]]; k++)
+				{
+					int id0 = info->Controlpoint_of_Element[ele_glo * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + i;
+					b_2x2[i * 2 + j] += dR_glo[k * info->DIMENSION + j] * info->Node_Coordinate[id0];
+				}	
+			}
+		}
+        for (int i = 0; i < 2; i++)
+        {
+			for (int j = 0; j < 2; j++)
+            {
+				c_2x2[i * 2 + j] = 0.0;
+				for (int k = 0; k < 2; k++)
+                {
+                    c_2x2[i * 2 + j] += b_2x2[i * 2 + k] * a_2x2[k * 2 + j];
+                }
+            }
+        }
+
+		J = InverseMatrix_2x2(c_2x2);
+
+		for (int i = 0; i < info->DIMENSION; i++)
+			for (int j = 0; j < info->DIMENSION; j++)
+				a_inv[i * info->DIMENSION + j] = c_2x2[i * info->DIMENSION + j];
+
+		return J;
+	}
+	else if (info->DIMENSION == 3)
+	{
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->DIMENSION; j++)
+			{
+				a_3x3[i * 3 + j] = 0.0;
+				for (int k = 0; k < info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[ele_geo]]; k++)
+				{
+					int id0 = info->Geo_Controlpoint_of_Element[ele_geo * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + i;
+					a_3x3[i * 3 + j] += dR_geo[k * info->DIMENSION + j] * info->Geo_Node_Coordinate[id0];
+				}
+			}
+		}
+		for (int i = 0; i < info->DIMENSION; i++)
+		{
+			for (int j = 0; j < info->DIMENSION; j++)
+			{
+				b_3x3[i * 3 + j] = 0.0;
+				for (int k = 0; k < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_glo]]; k++)
+				{
+					int id0 = info->Controlpoint_of_Element[ele_glo * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + i;
+					b_3x3[i * 3 + j] += dR_glo[k * info->DIMENSION + j] * info->Node_Coordinate[id0];
+				}
+			}
+		}
+        for (int i = 0; i < 3; i++)
+        {
+			for (int j = 0; j < 3; j++)
+            {
+				c_3x3[i * 3 + j] = 0.0;
+				for (int k = 0; k < 3; k++)
+                {
+                    c_3x3[i * 3 + j] += b_3x3[i * 3 + k] * a_3x3[k * 3 + j];
+                }
+            }
+        }
+
+		J = InverseMatrix_3x3(c_3x3);
+
+		for (int i = 0; i < info->DIMENSION; i++)
+			for (int j = 0; j < info->DIMENSION; j++)
+				a_inv[i * info->DIMENSION + j] = c_3x3[i * info->DIMENSION + j];
+
+		return J;
+	}
+
+	return J;
+}
+
+
 void Make_a(int ele, double *para, double *a, information *info)
 {
 	double a_2x2[4], a_3x3[9];
@@ -3110,8 +3251,8 @@ double Make_updated_jacobian(int ele, double *para, bool isOverlay, int opp_ele,
 {
 	vector<double> b(info->DIMENSION * MAX_NO_CP_ON_ELEMENT);
 	double J;
-	if (!is_SSIGA(info)) J = Make_B_component(ele, para, isOverlay, opp_ele, opp_para, b.data(), info);
-	else				 J = Make_B_component_small_strain_for_SSIGA(ele, para, isOverlay, opp_ele, opp_para, b.data(), info);
+	if (is_SSIGA(info) && ele >= info->Total_Element_to_mesh[1]) J = Make_B_component_small_strain_for_SSIGA(ele, para, b.data(), info);
+	else                                                         J = Make_B_component(ele, para, isOverlay, opp_ele, opp_para, b.data(), info);
 	return J;
 }
 
@@ -3293,8 +3434,8 @@ double Make_B_Linear(int ele, double *para, bool isOverlay, int opp_ele, double 
 {
 	double J;
 	vector<double> b(info->DIMENSION * MAX_NO_CP_ON_ELEMENT);
-	if (!is_SSIGA(info)) J = Make_B_component(ele, para, isOverlay, opp_ele, opp_para, b.data(), info);
-	else				 J = Make_B_component_small_strain_for_SSIGA(ele, para, b.data(), info);
+	if (is_SSIGA(info) && ele >= info->Total_Element_to_mesh[1]) J = Make_B_component_small_strain_for_SSIGA(ele, para, b.data(), info);
+	else                                                         J = Make_B_component(ele, para, isOverlay, opp_ele, opp_para, b.data(), info);
 
 	if (info->DIMENSION == 2)
 	{
@@ -3518,8 +3659,8 @@ double Make_B_Linear_small_strain(int ele, double *para, double *out_BL, informa
 {
 	double J;
 	vector<double> b(info->DIMENSION * MAX_NO_CP_ON_ELEMENT);
-	if (!is_SSIGA(info)) J = Make_B_component_small_strain(ele, para, b.data(), info);
-	else 				 J = Make_B_component_small_strain_for_SSIGA(ele, para, b.data(), info);
+	if (is_SSIGA(info) && ele >= info->Total_Element_to_mesh[1]) J = Make_B_component_small_strain_for_SSIGA(ele, para, b.data(), info);
+	else                                                         J = Make_B_component_small_strain(ele, para, b.data(), info);
 
 	if (info->DIMENSION == 2)
 	{
@@ -3625,7 +3766,9 @@ double Make_B_Linear_small_strain(int ele, double *para, double *out_BL, informa
 double Make_B_Nonlinear_small_strain(int ele, double *para, double *out_BNL, information *info)
 {
 	vector<double> b(info->DIMENSION * MAX_NO_CP_ON_ELEMENT);
-	double J = Make_B_component_small_strain(ele, para, b.data(), info);
+	double J;
+	if (is_SSIGA(info) && ele >= info->Total_Element_to_mesh[1]) J = Make_B_component_small_strain_for_SSIGA(ele, para, b.data(), info);
+	else                                                         J = Make_B_component_small_strain(ele, para, b.data(), info);
 
 	if (info->DIMENSION == 2)
 	{
@@ -9532,7 +9675,39 @@ bool get_info_J(vector<J_point_info> &jp_list, vector<J_info> &J_list, informati
 
 	#endif
 
+	// ---------------------------------------------------------------------
+	// xi (r_dir) direction integral domains
+	//   XI_MAX_ONLY != 0 : only the largest domain (all elements in xi). FIRST/LAST are ignored
+	//   XI_MAX_ONLY == 0 : domains of XI_ELE_FIRST .. XI_ELE_LAST elements (1-based, counted
+	//                      from the crack front, both ends included), grown one element at a time
+	//   (set in constant.ini, read by Allocation() in sub_pre.cpp)
+	// ---------------------------------------------------------------------
+	{
+		const bool R_MAX_ONLY = (info->c.XI_MAX_ONLY != 0);
+		const int R_ELE_FIRST = info->c.XI_ELE_FIRST;
+		const int R_ELE_LAST = info->c.XI_ELE_LAST;
+
+		for (size_t i = 0; i < J_list.size(); i++)
+			J_list[i].set_r_domain(R_MAX_ONLY, R_ELE_FIRST, R_ELE_LAST, info);
+	}
+
 	return true;
+}
+
+
+// element index in r_dir counted from the crack front (0-based)
+// (the square patch with quadrant 2 has a reversed r_dir; the other patches use ENC as it is)
+int r_domain_index(J_info &J, int e, information *info)
+{
+	const int enc = info->ENC[e * info->DIMENSION + J.r_dir];
+	#ifdef SQUARE_PATCH
+	if (J.quadrant == 2)
+	{
+		const int n_total = info->No_Control_point[J.p * info->DIMENSION + J.r_dir] - info->Order[J.p * info->DIMENSION + J.r_dir];
+		return n_total - 1 - enc;
+	}
+	#endif
+	return enc;
 }
 
 
@@ -9602,9 +9777,17 @@ void calc_J(information *info)
 			int size = info->No_Control_point[current_p * info->DIMENSION + dir] - info->Order[current_p * info->DIMENSION + dir];
 			J_list[i].e_list.resize(size);
 	
+			// largest xi-direction integral domain (number of elements)
+			if (J_list[i].r_domain_n.empty())
+				J_list[i].set_r_domain(true, 1, 1, info);
+			const int r_n_max = J_list[i].r_domain_n.back();
+
 			for (int j = 0; j < ele_n; j++)
 			{
 				int e = j + current_e;
+				// elements outside of the largest domain are not used
+				if (r_domain_index(J_list[i], e, info) >= r_n_max)
+					continue;
 				int enc = info->ENC[e * info->DIMENSION + J_list[i].crack_dir];
 				J_list[i].e_list[enc].emplace_back(e);
 			}
@@ -9978,6 +10161,48 @@ void calc_J(information *info)
 	}
 	cout << "\033[0m";
 
+	// output for each xi-direction integral domain (only when several domains are calculated)
+	// along the crack front: vertex -> center -> vertex -> center ... (a vertex shared with the next jp_list is output once)
+	// J is multiplied by 2 (symmetric) as in the outputs above
+	if (J_list[0].r_domain_n.size() > 1)
+	{
+		const double E_prime_d = E / (1.0 - nu * nu);
+		auto output_row = [&](const char *type, long id1, long id2, const double *xy, double J_half, int r_ele_n)
+		{
+			double J = 2.0 * J_half; // symmetric
+			double K = sqrt(E_prime_d * J);
+			double theta_deg = atan2(xy[1] / circle_r[1], xy[0] / circle_r[0]) * 180.0 / M_PI;
+			printf("r_ele_n: %d %s %ld %ld (x,y,theta,K,J): %.15e %.15e %.15e %.15e %.15e\n", r_ele_n, type, id1, id2, xy[0], xy[1], theta_deg, K, J);
+		};
+
+		printf("r_ele_n type id1 id2 (x,y,theta,K,J)  [vertex: id1 = vertex no., id2 = -1 / center: id1 = jp_list no., id2 = section]\n");
+		for (size_t d = 0; d < J_list[0].r_domain_n.size(); d++)
+		{
+			const int r_ele_n = J_list[0].r_domain_n[d];
+			vector<bool> vertex_done(J_sampling_points.size(), false);
+
+			auto output_vertex = [&](int v)
+			{
+				if (vertex_done[v])
+					return;
+				vertex_done[v] = true;
+				output_row("vertex", v, -1, J_sampling_points[v].coord.data(), J_sampling_points[v].J_val_r[d], r_ele_n);
+			};
+
+			for (size_t i = 0; i < jp_list.size(); i++)
+			{
+				const vector<int> &vc = vertex_connectivity[i];
+				for (size_t j = 0; j < jp_list[i].J_val_r[d].size(); j++)
+				{
+					output_vertex(vc[j]); // vertex at the start of the section
+					output_row("center", i, j, jp_list[i].coord[j].data(), jp_list[i].J_val_r[d][j], r_ele_n);
+					output_vertex(vc[j + 1]); // vertex at the end of the section
+				}
+			}
+		}
+		printf("\n");
+	}
+
 	// debug vtk output by using debug_J
 	#if 0
 	writeVTKFile(debug_J, "debug_J.vtk", info->DIMENSION);
@@ -10072,6 +10297,132 @@ void writeVTKFile(const std::vector<debug_J_vtk>& debug_J, const std::string& fi
 }
 
 
+// SS-IGAのローカル要素かどうか
+inline bool is_local_element(int e, information *info)
+{
+	return is_SSIGA(info) && e >= info->Total_Element_to_mesh[1];
+}
+
+// 変位要素のパラメータ座標(tilde座標)から物理座標を求める
+void calc_coord_from_tilde_para(int e, bool islocal, vector<double> &para, vector<double> &coord, information *info)
+{
+	for (int i = 0; i < info->DIMENSION; i++)
+		coord[i] = 0.0;
+
+	vector<double> R(MAX_NO_CP_ON_ELEMENT);
+	if (!islocal)
+	{
+		shape_and_dshape(R.data(), para.data(), e, info);
+		for (int m = 0; m < info->No_Control_point_ON_ELEMENT[info->Element_patch[e]]; m++)
+			for (int n = 0; n < info->DIMENSION; n++)
+				coord[n] += R[m] * info->Node_Coordinate[info->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + m] * (info->DIMENSION + 1) + n];
+	}
+	else
+	{
+		vector<double> para_glo(info->DIMENSION, 0.0);
+		int ele_glo = trans_local_para_to_global_para(e, para.data(), para_glo.data(), info);
+		shape_and_dshape(R.data(), para_glo.data(), ele_glo, info);
+		for (int m = 0; m < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_glo]]; m++)
+			for (int n = 0; n < info->DIMENSION; n++)
+				coord[n] += R[m] * info->Node_Coordinate[info->Controlpoint_of_Element[ele_glo * MAX_NO_CP_ON_ELEMENT + m] * (info->DIMENSION + 1) + n];
+	}
+}
+
+// グローバル要素用の Make_a_tilde_prime に対応するローカル要素(SS-IGA)版
+//   x = F_glo(xi_glo(xi_geo(xi_disp))) の合成: a = b_glo * a_geo
+void Make_a_tilde_prime_for_SSIGA(int ele_disp, double *para_disp, double *a, information *info, int crack_dir, double delta)
+{
+	const int dim = info->DIMENSION;
+
+	vector<double> para_geo(dim, 0.0); // ローカル形状要素パラメータ座標
+	vector<double> para_glo(dim, 0.0); // グローバル要素パラメータ座標
+
+	int ele_geo = trans_local_para_to_local_geo_para(ele_disp, para_disp, para_geo.data(), info);
+	int ele_glo = trans_local_para_to_global_para(ele_disp, para_disp, para_glo.data(), info);
+
+	vector<double> R_geo(MAX_NO_CP_ON_ELEMENT);
+	vector<double> R_glo(MAX_NO_CP_ON_ELEMENT);
+	vector<double> dR_geo(MAX_NO_CP_ON_ELEMENT * dim);
+	vector<double> dR_glo(MAX_NO_CP_ON_ELEMENT * dim);
+
+	geo_shape_and_dshape(R_geo.data(), dR_geo.data(), para_geo.data(), ele_geo, false, info);
+	shape_and_dshape(R_glo.data(), dR_glo.data(), para_glo.data(), ele_glo, false, info);
+
+	const int n_geo = info->Geo_No_Control_point_ON_ELEMENT[info->Geo_Element_patch[ele_geo]];
+	const int n_glo = info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_glo]];
+
+	// 変位要素空間の微分によって生じる定数 (Make_a_q_for_SSIGA の coef_flag = true と同じ)
+	for (int i = 0; i < dim; i++)
+	{
+		double coef = dShapeFunc_from_paren(i, ele_disp, info);
+		for (int j = 0; j < n_geo; j++)
+			dR_geo[j * dim + i] *= coef;
+	}
+
+	// サブ要素空間の微分によって生じる定数
+	vector<double> coef_sub(dim, 1.0);
+	coef_sub[crack_dir] = delta;
+	for (int i = 0; i < dim; i++)
+		for (int j = 0; j < n_geo; j++)
+			dR_geo[j * dim + i] *= coef_sub[i];
+
+	vector<double> a_geo(dim * dim, 0.0);
+	vector<double> b_glo(dim * dim, 0.0);
+	for (int i = 0; i < dim; i++)
+		for (int j = 0; j < dim; j++)
+		{
+			for (int k = 0; k < n_geo; k++)
+			{
+				int id0 = info->Geo_Controlpoint_of_Element[ele_geo * MAX_NO_CP_ON_ELEMENT + k] * (dim + 1) + i;
+				a_geo[i * dim + j] += dR_geo[k * dim + j] * info->Geo_Node_Coordinate[id0];
+			}
+			for (int k = 0; k < n_glo; k++)
+			{
+				int id0 = info->Controlpoint_of_Element[ele_glo * MAX_NO_CP_ON_ELEMENT + k] * (dim + 1) + i;
+				b_glo[i * dim + j] += dR_glo[k * dim + j] * info->Node_Coordinate[id0];
+			}
+		}
+
+	for (int i = 0; i < dim; i++)
+		for (int j = 0; j < dim; j++)
+		{
+			a[i * dim + j] = 0.0;
+			for (int k = 0; k < dim; k++)
+				a[i * dim + j] += b_glo[i * dim + k] * a_geo[k * dim + j];
+		}
+}
+
+// グローバル/ローカルの分岐をまとめたもの
+void Make_a_tilde_prime_dispatch(int e, bool islocal, double *para, double *a, information *info, int crack_dir, double delta)
+{
+	if (!islocal)
+		Make_a_tilde_prime(e, para, a, info, crack_dir, delta);
+	else
+		Make_a_tilde_prime_for_SSIGA(e, para, a, info, crack_dir, delta);
+}
+
+// 亀裂前縁の接線ベクトル(∂x/∂ξ_crack_dir, 未正規化)
+//   グローバル要素: 従来どおり Make_a の crack_dir 行
+//   ローカル要素  : Make_a_tilde_prime_for_SSIGA (delta=1) の crack_dir 列
+void calc_front_tangent(int e, bool islocal, vector<double> &para, vector<double> &tangent, int crack_dir, information *info)
+{
+	const int dim = info->DIMENSION;
+	vector<double> a(dim * dim, 0.0);
+	if (!islocal)
+	{
+		Make_a(e, para.data(), a.data(), info);
+		for (int m = 0; m < dim; m++)
+			tangent[m] = a[crack_dir * dim + m];
+	}
+	else
+	{
+		Make_a_tilde_prime_for_SSIGA(e, para.data(), a.data(), info, crack_dir, 1.0);
+		for (int m = 0; m < dim; m++)
+			tangent[m] = a[m * dim + crack_dir];
+	}
+}
+
+
 void make_virtual_crack_extension_area(J_point_info &jp, J_info &J, size_t line, int e_on_curve, information *info)
 {
 	vector<double> &J_integral_area = jp.J_integral_area;
@@ -10111,29 +10462,16 @@ void make_virtual_crack_extension_area(J_point_info &jp, J_info &J, size_t line,
 		}
 		para_n[J.r_dir] = 1.0;
 
+		// SS-IGAのローカル要素はグローバル要素経由で座標を求める
+		const bool islocal = is_local_element(e_on_curve, info);
 		vector<double> coord_c(info->DIMENSION, 0.0);
 		vector<double> coord_s(info->DIMENSION, 0.0);
 		vector<double> coord_e(info->DIMENSION, 0.0);
 		vector<double> coord_n(info->DIMENSION, 0.0);
-		vector<double> R_c(MAX_NO_CP_ON_ELEMENT);
-		vector<double> R_s(MAX_NO_CP_ON_ELEMENT);
-		vector<double> R_e(MAX_NO_CP_ON_ELEMENT);
-		vector<double> R_n(MAX_NO_CP_ON_ELEMENT);
-		shape_and_dshape(R_c.data(), para_c.data(), e_on_curve, info);
-		shape_and_dshape(R_s.data(), para_s.data(), e_on_curve, info);
-		shape_and_dshape(R_e.data(), para_e.data(), e_on_curve, info);
-		shape_and_dshape(R_n.data(), para_n.data(), e_on_curve, info);
-		for (int m = 0; m < info->No_Control_point_ON_ELEMENT[info->Element_patch[e_on_curve]]; m++)
-		{
-			for (int n = 0; n < info->DIMENSION; n++)
-			{
-				int id = info->Controlpoint_of_Element[e_on_curve * MAX_NO_CP_ON_ELEMENT + m] * (info->DIMENSION + 1) + n;
-				coord_c[n] += R_c[m] * info->Node_Coordinate[id];
-				coord_s[n] += R_s[m] * info->Node_Coordinate[id];
-				coord_e[n] += R_e[m] * info->Node_Coordinate[id];
-				coord_n[n] += R_n[m] * info->Node_Coordinate[id];
-			}
-		}
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_c, coord_c, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_s, coord_s, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_e, coord_e, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_n, coord_n, info);
 
 		for (int m = 0; m < info->DIMENSION; m++)
 			coord[line * J.sub_n + i][m] = coord_c[m];
@@ -10326,29 +10664,16 @@ void make_virtual_crack_extension_area_by_exact_derivertive(J_point_info &jp, J_
 		}
 		para_n[J.r_dir] = 1.0;
 
+		// SS-IGAのローカル要素はグローバル要素経由で座標を求める
+		const bool islocal = is_local_element(e_on_curve, info);
 		vector<double> coord_c(info->DIMENSION, 0.0);
 		vector<double> coord_s(info->DIMENSION, 0.0);
 		vector<double> coord_e(info->DIMENSION, 0.0);
 		vector<double> coord_n(info->DIMENSION, 0.0);
-		vector<double> R_c(MAX_NO_CP_ON_ELEMENT);
-		vector<double> R_s(MAX_NO_CP_ON_ELEMENT);
-		vector<double> R_e(MAX_NO_CP_ON_ELEMENT);
-		vector<double> R_n(MAX_NO_CP_ON_ELEMENT);
-		shape_and_dshape(R_c.data(), para_c.data(), e_on_curve, info);
-		shape_and_dshape(R_s.data(), para_s.data(), e_on_curve, info);
-		shape_and_dshape(R_e.data(), para_e.data(), e_on_curve, info);
-		shape_and_dshape(R_n.data(), para_n.data(), e_on_curve, info);
-		for (int m = 0; m < info->No_Control_point_ON_ELEMENT[info->Element_patch[e_on_curve]]; m++)
-		{
-			for (int n = 0; n < info->DIMENSION; n++)
-			{
-				int id = info->Controlpoint_of_Element[e_on_curve * MAX_NO_CP_ON_ELEMENT + m] * (info->DIMENSION + 1) + n;
-				coord_c[n] += R_c[m] * info->Node_Coordinate[id];
-				coord_s[n] += R_s[m] * info->Node_Coordinate[id];
-				coord_e[n] += R_e[m] * info->Node_Coordinate[id];
-				coord_n[n] += R_n[m] * info->Node_Coordinate[id];
-			}
-		}
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_c, coord_c, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_s, coord_s, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_e, coord_e, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_n, coord_n, info);
 
 		for (int m = 0; m < info->DIMENSION; m++)
 			coord[line * J.sub_n + i][m] = coord_c[m];
@@ -10364,11 +10689,8 @@ void make_virtual_crack_extension_area_by_exact_derivertive(J_point_info &jp, J_
 			vec_e[m] = coord_n[m] - coord_c[m];
 		}
 
-		// make vec c
-		vector<double> a(info->DIMENSION * info->DIMENSION, 0.0);
-		Make_a(e_on_curve, para_c.data(), a.data(), info);
-		for (int m = 0; m < info->DIMENSION; m++)
-			vec_c[m] = a[J.crack_dir * info->DIMENSION + m];
+		// make vec c (前縁の接線ベクトル)
+		calc_front_tangent(e_on_curve, islocal, para_c, vec_c, J.crack_dir, info);
 
 		// cross (a, b)
 		vector<double> cross_vec_ab(info->DIMENSION, 0.0);
@@ -10409,7 +10731,7 @@ void make_virtual_crack_extension_area_by_exact_derivertive(J_point_info &jp, J_
 				double normalized_gp_para = (info->gauss_point_1D[k] + 1.0) * 0.5; // [0, 1]
 				double normalized_para = (static_cast<double>(i) + (normalized_gp_para + static_cast<double>(j)) / static_cast<double>(face_n)) * delta;
 				sub_para[J.crack_dir] = normalized_para * 2.0 - 1.0; // [-1, 1]
-				Make_a_tilde_prime(e_on_curve, sub_para.data(), jac_mat.data(), info, J.crack_dir, delta_for_jac);
+				Make_a_tilde_prime_dispatch(e_on_curve, is_local_element(e_on_curve, info), sub_para.data(), jac_mat.data(), info, J.crack_dir, delta_for_jac);
 
 				double jac = 0.0;
 				for (int l = 0; l < info->DIMENSION; l++)
@@ -10472,29 +10794,16 @@ void make_vertex_coord(vector<int> &vertex_connectivity, vector<J_sampling_point
 		}
 		para_n[J.r_dir] = 1.0;
 
+		// SS-IGAのローカル要素はグローバル要素経由で座標を求める
+		const bool islocal = is_local_element(e_on_curve, info);
 		vector<double> coord_c(info->DIMENSION, 0.0);
 		vector<double> coord_s(info->DIMENSION, 0.0);
 		vector<double> coord_e(info->DIMENSION, 0.0);
 		vector<double> coord_n(info->DIMENSION, 0.0);
-		vector<double> R_c(MAX_NO_CP_ON_ELEMENT);
-		vector<double> R_s(MAX_NO_CP_ON_ELEMENT);
-		vector<double> R_e(MAX_NO_CP_ON_ELEMENT);
-		vector<double> R_n(MAX_NO_CP_ON_ELEMENT);
-		shape_and_dshape(R_c.data(), para_c.data(), e_on_curve, info);
-		shape_and_dshape(R_s.data(), para_s.data(), e_on_curve, info);
-		shape_and_dshape(R_e.data(), para_e.data(), e_on_curve, info);
-		shape_and_dshape(R_n.data(), para_n.data(), e_on_curve, info);
-		for (int m = 0; m < info->No_Control_point_ON_ELEMENT[info->Element_patch[e_on_curve]]; m++)
-		{
-			for (int n = 0; n < info->DIMENSION; n++)
-			{
-				int id = info->Controlpoint_of_Element[e_on_curve * MAX_NO_CP_ON_ELEMENT + m] * (info->DIMENSION + 1) + n;
-				coord_c[n] += R_c[m] * info->Node_Coordinate[id];
-				coord_s[n] += R_s[m] * info->Node_Coordinate[id];
-				coord_e[n] += R_e[m] * info->Node_Coordinate[id];
-				coord_n[n] += R_n[m] * info->Node_Coordinate[id];
-			}
-		}
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_c, coord_c, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_s, coord_s, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_e, coord_e, info);
+		calc_coord_from_tilde_para(e_on_curve, islocal, para_n, coord_n, info);
 
 		for (int m = 0; m < info->DIMENSION; m++)
 		{
@@ -10543,7 +10852,12 @@ void make_virtual_crack_extension_area_at_vertex(vector<int> &vertex_connectivit
 			vector<double> para(info->DIMENSION, -1.0);
 			para[J.crack_dir] = make_coord_s ? -1.0 : 1.0;
 
-			Make_a(e_on_curve, para.data(), a.data(), info);
+			{
+				vector<double> t_front(info->DIMENSION, 0.0);
+				calc_front_tangent(e_on_curve, is_local_element(e_on_curve, info), para, t_front, J.crack_dir, info);
+				for (int m = 0; m < info->DIMENSION; m++)
+					a[J.crack_dir * info->DIMENSION + m] = t_front[m];
+			}
 
 			vector<double> t(info->DIMENSION, 0.0);
 			double t_norm = 0.0;
@@ -10662,7 +10976,12 @@ void make_virtual_crack_extension_area_at_vertex_by_exact_derivertive(vector<int
 			vector<double> para(info->DIMENSION, -1.0);
 			para[J.crack_dir] = make_coord_s ? -1.0 : 1.0;
 
-			Make_a(e_on_curve, para.data(), a.data(), info);
+			{
+				vector<double> t_front(info->DIMENSION, 0.0);
+				calc_front_tangent(e_on_curve, is_local_element(e_on_curve, info), para, t_front, J.crack_dir, info);
+				for (int m = 0; m < info->DIMENSION; m++)
+					a[J.crack_dir * info->DIMENSION + m] = t_front[m];
+			}
 
 			vector<double> t(info->DIMENSION, 0.0);
 			double t_norm = 0.0;
@@ -10752,7 +11071,7 @@ void make_virtual_crack_extension_area_at_vertex_by_exact_derivertive(vector<int
 				double normalized_gp_para = (info->gauss_point_1D[k] + 1.0) * 0.5; // [0, 1]
 				double normalized_para = a + b * normalized_gp_para;
 				sub_para[J.crack_dir] = normalized_para * 2.0 - 1.0; // [-1, 1]
-				Make_a_tilde_prime(current_e, sub_para.data(), jac_mat.data(), info, J.crack_dir, delta_for_jac);
+				Make_a_tilde_prime_dispatch(current_e, is_local_element(current_e, info), sub_para.data(), jac_mat.data(), info, J.crack_dir, delta_for_jac);
 
 				double jac = 0.0;
 				for (int l = 0; l < info->DIMENSION; l++)
@@ -10796,6 +11115,17 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 	for (size_t i = 0; i < J_sampling_points.size(); i++)
 		J_sampling_points[i].J_val = 0.0;
 
+	// number of xi-direction integral domains (common for all J_list)
+	const size_t nd_r = J_list[0].r_domain_n.size();
+	for (size_t i = 0; i < jp_list.size(); i++)
+	{
+		jp_list[i].J_val_r.resize(nd_r);
+		for (size_t d = 0; d < nd_r; d++)
+			jp_list[i].J_val_r[d].assign(jp_list[i].J_val.size(), 0.0);
+	}
+	for (size_t i = 0; i < J_sampling_points.size(); i++)
+		J_sampling_points[i].J_val_r.assign(nd_r, 0.0);
+
 	// init IIM_K_val
 	#if defined(INTERACTION_INTEGRAL_METHOD)
 	for (size_t i = 0; i < jp_list.size(); i++)
@@ -10806,13 +11136,14 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 
 	#pragma omp parallel
 	{
-		// cache J_val
-		vector<vector<double>> local_J_val(jp_list.size());
-		for (size_t i = 0; i < jp_list.size(); i++)
-			local_J_val[i].resize(jp_list[i].J_val.size(), 0.0);
+		// cache J_val: [domain index][jp_list index][index_J]
+		vector<vector<vector<double>>> local_J_val_r(nd_r, vector<vector<double>>(jp_list.size()));
+		for (size_t d = 0; d < nd_r; d++)
+			for (size_t i = 0; i < jp_list.size(); i++)
+				local_J_val_r[d][i].resize(jp_list[i].J_val.size(), 0.0);
 
-		// cache J_sampling_points
-		vector<double> local_J_val_vertex(J_sampling_points.size(), 0.0);
+		// cache J_sampling_points: [domain index][vertex index]
+		vector<vector<double>> local_J_val_vertex_r(nd_r, vector<double>(J_sampling_points.size(), 0.0));
 
 		// cache IIM_K_val
 		#if defined(INTERACTION_INTEGRAL_METHOD)
@@ -10834,6 +11165,9 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 			double delta = 1.0 / (static_cast<double>(current_J_list.sub_n * face_n));
 
 			int index_J_vertex = current_sub_ele.vertex_connectivity_index;
+
+			// element index in r_dir counted from the crack front (0-based)
+			const int r_idx = r_domain_index(current_J_list, e, info);
 
 			for (int j = 0; j < current_sub_ele.gp_num; j++)
 			{
@@ -10961,36 +11295,53 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 				double W = current_sub_ele.previous_W[j];
 
 				// (∂q/∂x_i) = ∂q/∂ξ * ∂ξ/∂x_i
-				vector<double> q_grad(info->DIMENSION, 0.0);
-				vector<double> q_xitildei(info->DIMENSION, 0.0);
 				vector<double> a_inv(info->DIMENSION * info->DIMENSION, 0.0);
-				
-				vector<double> q_grad_vertex(info->DIMENSION, 0.0);
-				vector<double> q_xitildei_vertex(info->DIMENSION, 0.0);
-
+	
 				vector<double> xi_xitilde(info->DIMENSION * info->DIMENSION, 0.0);
 				for (int k = 0; k < info->DIMENSION; k++)
 					xi_xitilde[k] = dShapeFunc_from_paren(k, e, info);
 
-				#ifndef SQUARE_PATCH
-				calc_q_gradient(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info);
-				#else
-				calc_q_gradient_square_patch(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info);
-				#endif
-
-				double jac = Make_a_q(e, para_ptr, a_inv.data(), info, current_J_list.crack_dir, delta, true);
-				Make_a_q(e, para_ptr, a_inv.data(), info, current_J_list.crack_dir, 0.0, false);
+				double jac;
+				if (is_SSIGA(info) && e >= info->Total_Element_to_mesh[1])
+				{
+					jac = Make_a_q_for_SSIGA(e, para_ptr, a_inv.data(), info, current_J_list.crack_dir, delta, true);
+					Make_a_q_for_SSIGA(e, para_ptr, a_inv.data(), info, current_J_list.crack_dir, 0.0, false);
+				}
+				else
+				{
+					jac = Make_a_q(e, para_ptr, a_inv.data(), info, current_J_list.crack_dir, delta, true);
+					Make_a_q(e, para_ptr, a_inv.data(), info, current_J_list.crack_dir, 0.0, false);
+				}				
 
 				vector<double> coef_vec(info->DIMENSION, 1.0);
 				coef_vec[current_J_list.crack_dir] = delta;
 
-				for (int k = 0; k < info->DIMENSION; k++)
-					for (int l = 0; l < info->DIMENSION; l++)
-					{
-						q_grad[k] += q_xitildei[l] * a_inv[l * info->DIMENSION + k];
-						q_grad_vertex[k] += q_xitildei_vertex[l] * a_inv[l * info->DIMENSION + k];
-					}
+				// gradient of q for each xi-direction integral domain (a_inv and jac do not depend on the domain)
+				vector<vector<double>> q_grad_list(nd_r, vector<double>(info->DIMENSION, 0.0));
+				vector<vector<double>> q_grad_vertex_list(nd_r, vector<double>(info->DIMENSION, 0.0));
+				for (size_t d = 0; d < nd_r; d++)
+				{
+					const int r_n = current_J_list.r_domain_n[d];
+					if (r_idx >= r_n) // outside of this domain (q = 0)
+						continue;
 
+					vector<double> q_xitildei(info->DIMENSION, 0.0);
+					vector<double> q_xitildei_vertex(info->DIMENSION, 0.0);
+
+					#ifndef SQUARE_PATCH
+					calc_q_gradient_r(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info, r_n);
+					#else
+					calc_q_gradient_square_patch_r(e, para_ptr, current_sub_ele.slice, current_sub_ele.face, current_J_list, q_xitildei, current_sub_ele.face_for_vertex, q_xitildei_vertex, info, r_n);
+					#endif
+
+					for (int k = 0; k < info->DIMENSION; k++)
+						for (int l = 0; l < info->DIMENSION; l++)
+						{
+							q_grad_list[d][k] += q_xitildei[l] * a_inv[l * info->DIMENSION + k];
+							q_grad_vertex_list[d][k] += q_xitildei_vertex[l] * a_inv[l * info->DIMENSION + k];
+						}
+				}
+	
 				double coef = current_sub_ele.w[j] * jac / J_integral_area[index_J];
 				double coef_vertex = current_sub_ele.w[j] * jac / J_sampling_points[index_J_vertex].J_integral_area;
 
@@ -11021,27 +11372,42 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 							// stress_disp_grad[l * info->DIMENSION + k] += stress_tensor[k * info->DIMENSION + m] * disp_grad[m * info->DIMENSION + l];
 						}
 
-				vector<double> J_int(info->DIMENSION, 0.0);
-				vector<double> J_int_vertex(info->DIMENSION, 0.0);
-				for (int k = 0; k < info->DIMENSION; k++)
-					for (int l = 0; l < info->DIMENSION; l++)
-					{
-						// 変更前
-						// J_int[k] += (stress_disp_grad[k * info->DIMENSION + l] - W_I[k * info->DIMENSION + l]) * q_grad[l] * coef;
-
-						// 変更後（正しい？）
-						J_int[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad[l] * coef;
-						J_int_vertex[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad_vertex[l] * coef_vertex;
-					}
-
-				for (int k = 0; k < info->DIMENSION; k++)
+				// accumulate J for each xi-direction integral domain
+				for (size_t d = 0; d < nd_r; d++)
 				{
-					double val = J_int[k] * normal[index_J][k];
-					local_J_val[current_sub_ele.jp_list_index][index_J] += val;
+					if (r_idx >= current_J_list.r_domain_n[d]) // outside of this domain
+						continue;
 
-					double val_vertex = J_int_vertex[k] * J_sampling_points[index_J_vertex].normal[k];
-					local_J_val_vertex[index_J_vertex] += val_vertex;
+					const vector<double> &q_grad_d = q_grad_list[d];
+					const vector<double> &q_grad_vertex_d = q_grad_vertex_list[d];
+
+					vector<double> J_int(info->DIMENSION, 0.0);
+					vector<double> J_int_vertex(info->DIMENSION, 0.0);
+					for (int k = 0; k < info->DIMENSION; k++)
+						for (int l = 0; l < info->DIMENSION; l++)
+						{
+							// 変更前
+							// J_int[k] += (stress_disp_grad[k * info->DIMENSION + l] - W_I[k * info->DIMENSION + l]) * q_grad[l] * coef;
+
+							// 変更後（正しい？）
+							J_int[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad_d[l] * coef;
+							J_int_vertex[k] += (stress_disp_grad[l * info->DIMENSION + k] - W_I[k * info->DIMENSION + l]) * q_grad_vertex_d[l] * coef_vertex;
+						}
+
+					for (int k = 0; k < info->DIMENSION; k++)
+					{
+						double val = J_int[k] * normal[index_J][k];
+						local_J_val_r[d][current_sub_ele.jp_list_index][index_J] += val;
+
+						double val_vertex = J_int_vertex[k] * J_sampling_points[index_J_vertex].normal[k];
+						local_J_val_vertex_r[d][index_J_vertex] += val_vertex;
+					}
 				}
+
+				// interaction integral method uses the largest domain only
+				#if defined(INTERACTION_INTEGRAL_METHOD)
+				const vector<double> &q_grad = q_grad_list.back();
+				#endif
 
 				// interaction integral method
 				#if defined(INTERACTION_INTEGRAL_METHOD)
@@ -11122,12 +11488,15 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 
 		#pragma omp critical (J_val_merge_lock)
 		{
-			for (size_t i = 0; i < jp_list.size(); i++)
-				for (size_t j = 0; j < jp_list[i].J_val.size(); j++)
-					jp_list[i].J_val[j] += local_J_val[i][j];
+			for (size_t d = 0; d < nd_r; d++)
+			{
+				for (size_t i = 0; i < jp_list.size(); i++)
+					for (size_t j = 0; j < jp_list[i].J_val_r[d].size(); j++)
+						jp_list[i].J_val_r[d][j] += local_J_val_r[d][i][j];
 
-			for (size_t i = 0; i < local_J_val_vertex.size(); i++)
-				J_sampling_points[i].J_val += local_J_val_vertex[i];
+				for (size_t i = 0; i < local_J_val_vertex_r[d].size(); i++)
+					J_sampling_points[i].J_val_r[d] += local_J_val_vertex_r[d][i];
+			}
 
 			#if defined(INTERACTION_INTEGRAL_METHOD)
 			for (size_t i = 0; i < jp_list.size(); i++)
@@ -11137,6 +11506,13 @@ void J_sub_element(vector<J_sampling_point_info> &J_sampling_points, vector<J_in
 			#endif
 		}
 	}
+
+	// J_val / J_sampling_points.J_val = values of the largest xi-direction domain (compatible with the existing outputs)
+	for (size_t i = 0; i < jp_list.size(); i++)
+		for (size_t j = 0; j < jp_list[i].J_val.size(); j++)
+			jp_list[i].J_val[j] = jp_list[i].J_val_r.back()[j];
+	for (size_t i = 0; i < J_sampling_points.size(); i++)
+		J_sampling_points[i].J_val = J_sampling_points[i].J_val_r.back();
 }
 
 
@@ -11242,7 +11618,15 @@ void vector_normalize(double *vec, int dim)
 }
 
 
+// xi direction: largest integral domain (whole patch)
 void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info)
+{
+	calc_q_gradient_r(e, tilde_coord, line, face, J_list, q_grad, face_for_vertex, q_grad_vertex, info, -1);
+}
+
+
+// r_n: number of elements of the integral domain in xi (r_dir), counted from the crack front. r_n <= 0: whole patch
+void calc_q_gradient_r(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info, int r_n)
 {
 	int r_dir = J_list.r_dir;
 	int crack_dir = J_list.crack_dir;
@@ -11275,8 +11659,9 @@ void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_l
 
 	// r_coord
 	int ele_n_r_dir = info->No_Control_point[patch * info->DIMENSION + r_dir] - info->Order[patch * info->DIMENSION + r_dir];
+	const int r_domain_n = (r_n > 0) ? r_n : ele_n_r_dir; // number of elements of the integral domain in r_dir
 	r_coord[0] = knot_ptr_r_dir[0];
-	r_coord[1] = knot_ptr_r_dir[ele_n_r_dir];
+	r_coord[1] = knot_ptr_r_dir[r_domain_n]; // outer edge of the domain (q = 0)
 
 	// crack_coord
 	// cout << "tilde_coord[crack_dir]: " << tilde_coord[crack_dir] << endl;
@@ -11300,7 +11685,14 @@ void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_l
 
 	// init
 	for (int i = 0; i < info->DIMENSION; i++)
+	{
 		q_grad[i] = 0.0;
+		q_grad_vertex[i] = 0.0;
+	}
+
+	// element index in r_dir is 0-based (0 = crack front side): elements outside of the domain have q_grad = 0
+	if (current_knot_r_dir >= r_domain_n)
+		return;
 
 	// r direction
 	q_grad[r_dir] = (-1.0 / (r_coord[1] - r_coord[0])) * (1.0 - (natural_coord[1] - crack_coord[0]) / (crack_coord[1] - crack_coord[0]));
@@ -11345,7 +11737,15 @@ void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_l
 }
 
 
+// xi direction: largest integral domain (whole patch)
 void calc_q_gradient_square_patch(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info)
+{
+	calc_q_gradient_square_patch_r(e, tilde_coord, line, face, J_list, q_grad, face_for_vertex, q_grad_vertex, info, -1);
+}
+
+
+// r_n: number of elements of the integral domain in r1 (r_dir), counted from the crack front. r_n <= 0: whole patch
+void calc_q_gradient_square_patch_r(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info, int r_n)
 {
 	int quadrant = J_list.quadrant;
 
@@ -11415,8 +11815,12 @@ void calc_q_gradient_square_patch(int e, double *tilde_coord, int line, int face
 
 	// r1_coord
 	int ele_n_r1_dir = info->No_Control_point[patch * info->DIMENSION + r1_dir] - info->Order[patch * info->DIMENSION + r1_dir];
+	const int r1_domain_n = (r_n > 0) ? r_n : ele_n_r1_dir;
 	r1_coord[0] = knot_ptr_r1_dir[0];
-	r1_coord[1] = knot_ptr_r1_dir[ele_n_r1_dir];
+	if (quadrant == 2) // natural_coord[0] is measured from the other end (flipped)
+		r1_coord[1] = knot_ptr_r1_dir[ele_n_r1_dir] - knot_ptr_r1_dir[ele_n_r1_dir - r1_domain_n];
+	else
+		r1_coord[1] = knot_ptr_r1_dir[r1_domain_n];
 
 	// crack_coord
 	// cout << "tilde_coord[crack_dir]: " << tilde_coord[crack_dir] << endl;
@@ -11437,8 +11841,10 @@ void calc_q_gradient_square_patch(int e, double *tilde_coord, int line, int face
 
 	// r2_coord
 	int ele_n_r2_dir = info->No_Control_point[patch * info->DIMENSION + r2_dir] - info->Order[patch * info->DIMENSION + r2_dir];
+	// r2 direction (zeta): the domain has the same number of elements as in r1 (xi) direction. r2_dir is not reversed in any quadrant
+	const int r2_domain_n = (r_n > 0) ? std::min(r_n, ele_n_r2_dir) : ele_n_r2_dir;
 	r2_coord[0] = knot_ptr_r2_dir[0];
-	r2_coord[1] = knot_ptr_r2_dir[ele_n_r2_dir];
+	r2_coord[1] = knot_ptr_r2_dir[r2_domain_n];
 
 	// cout << "r1_coord: " << r1_coord[0] << " " << r1_coord[1] << endl;
 	// cout << "r2_coord: " << r2_coord[0] << " " << r2_coord[1] << endl;
@@ -11446,7 +11852,17 @@ void calc_q_gradient_square_patch(int e, double *tilde_coord, int line, int face
 
 	// init
 	for (int i = 0; i < info->DIMENSION; i++)
+	{
 		q_grad[i] = 0.0;
+		q_grad_vertex[i] = 0.0;
+	}
+
+	// element index in r1_dir counted from the crack front (0-based): outside of the domain, q_grad = 0
+	{
+		const int front_index = (quadrant == 2) ? (ele_n_r1_dir - 1 - current_knot_r1_dir) : current_knot_r1_dir;
+		if (front_index >= r1_domain_n || current_knot_r2_dir >= r2_domain_n) // outside of the domain in r1 (xi) or r2 (zeta)
+			return;
+	}
 
 	// r direction
 	q_grad[r1_dir] = (-1.0 / (r1_coord[1] - r1_coord[0])) * (1.0 - (natural_coord[1] - crack_coord[0]) / (crack_coord[1] - crack_coord[0])) * (1.0 - (natural_coord[2] - r2_coord[0]) / (r2_coord[1] - r2_coord[0]));
@@ -11517,7 +11933,7 @@ double calc_virtual_crack_extension_area(J_info &J, int e, const int face_n, int
 			}
 
 			vector<double> jac_mat(info->DIMENSION * info->DIMENSION, 0.0);
-			Make_a_tilde_prime(e, para_on_curve, jac_mat.data(), info, J.crack_dir, delta);
+			Make_a_tilde_prime_dispatch(e, is_local_element(e, info), para_on_curve, jac_mat.data(), info, J.crack_dir, delta);
 
 			vector<double> x_xi(info->DIMENSION, 0.0);
 			for (int k = 0; k < info->DIMENSION; k++)
@@ -12264,4 +12680,3 @@ void isotropic_tensor_function_derivative(int rank, double *A_in, double *A_out,
 					A_out[i * 27 + j * 9 + k * 3 + l] = temp;
 				}
 }
-

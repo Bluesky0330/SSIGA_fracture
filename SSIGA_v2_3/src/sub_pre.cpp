@@ -95,39 +95,45 @@ void Allocation(const int num, information *info)
 		info->c.ANALYSIS_MODE_0               = any_cast<int>   (info->c.data_vec[ 0]);
 		info->c.ANALYSIS_MODE_1               = any_cast<int>   (info->c.data_vec[ 1]);
 		info->c.ANALYSIS_MODE_2				  = any_cast<int>   (info->c.data_vec[ 2]);
-		info->c.BASE_PATCH_SIGA               = any_cast<int>   (info->c.data_vec[ 3]);
-		info->c.SOLVER                        = any_cast<int>   (info->c.data_vec[ 4]);
-		info->c.M_MODE                        = any_cast<int>   (info->c.data_vec[ 5]);
-		info->c.CALC_ON_GP                    = any_cast<int>   (info->c.data_vec[ 6]);
-		info->c.CALC_ON_ELE_VERTEX            = any_cast<int>   (info->c.data_vec[ 7]);
-		info->c.OUTPUT_SVG                    = any_cast<int>   (info->c.data_vec[ 8]);
-		info->c.OUTPUT_DEFORMED               = any_cast<int>   (info->c.data_vec[ 9]);
-		info->c.PARAVIEW_GLO_MODE             = any_cast<int>   (info->c.data_vec[10]);
-		info->c.PARAVIEW_CRACK_REPRESENTATION = any_cast<int>   (info->c.data_vec[11]);
-		info->c.BIN_MODE                      = any_cast<int>   (info->c.data_vec[12]);
-		info->c.MODE_EX                       = any_cast<int>   (info->c.data_vec[13]);
-		info->c.MAX_OCTREE_N                  = any_cast<int>   (info->c.data_vec[14]);
-		info->c.DM                            = any_cast<int>   (info->c.data_vec[15]);
-		info->c.NG                            = any_cast<int>   (info->c.data_vec[16]);
-		info->c.NG_EXTEND                     = any_cast<int>   (info->c.data_vec[17]);
-		info->c.BLENDING                      = any_cast<int>   (info->c.data_vec[18]);
+		info->c.GEOMETRY_ONLY				  = any_cast<int>   (info->c.data_vec[ 3]);
+		info->c.BASE_PATCH_SIGA               = any_cast<int>   (info->c.data_vec[ 4]);
+		info->c.SOLVER                        = any_cast<int>   (info->c.data_vec[ 5]);
+		info->c.M_MODE                        = any_cast<int>   (info->c.data_vec[ 6]);
+		info->c.CALC_ON_GP                    = any_cast<int>   (info->c.data_vec[ 7]);
+		info->c.CALC_ON_ELE_VERTEX            = any_cast<int>   (info->c.data_vec[ 8]);
+		info->c.OUTPUT_SVG                    = any_cast<int>   (info->c.data_vec[ 9]);
+		info->c.OUTPUT_DEFORMED               = any_cast<int>   (info->c.data_vec[10]);
+		info->c.PARAVIEW_GLO_MODE             = any_cast<int>   (info->c.data_vec[11]);
+		info->c.PARAVIEW_CRACK_REPRESENTATION = any_cast<int>   (info->c.data_vec[12]);
+		info->c.BIN_MODE                      = any_cast<int>   (info->c.data_vec[13]);
+		info->c.MODE_EX                       = any_cast<int>   (info->c.data_vec[14]);
+		info->c.MAX_OCTREE_N                  = any_cast<int>   (info->c.data_vec[15]);
+		info->c.DM                            = any_cast<int>   (info->c.data_vec[16]);
+		info->c.NG                            = any_cast<int>   (info->c.data_vec[17]);
+		info->c.NG_EXTEND                     = any_cast<int>   (info->c.data_vec[18]);
+		info->c.BLENDING                      = any_cast<int>   (info->c.data_vec[19]);
 
 		// B-bar method
-		info->c.B_BAR                         = any_cast<int>   (info->c.data_vec[19]);
+		info->c.B_BAR                         = any_cast<int>   (info->c.data_vec[20]);
 
 		// numerical parameters
-		info->c.EPS                           = any_cast<double>(info->c.data_vec[20]);
+		info->c.EPS                           = any_cast<double>(info->c.data_vec[21]);
 
 		// nonlinear
-		info->c.TOTAL_SECONDS                 = any_cast<double>(info->c.data_vec[21]);
-		info->c.STEP_N                        = any_cast<int>   (info->c.data_vec[22]);
-		info->c.CUTBACK                       = any_cast<int>   (info->c.data_vec[23]);
-		info->c.NEWTON_RAPHSON_MAX_ITR        = any_cast<int>   (info->c.data_vec[24]);
-		info->c.NEWTON_RAPHSON_EPS            = any_cast<double>(info->c.data_vec[25]);
-		info->c.UPDATE_CONTROL_POINT_MAX_ITR  = any_cast<int>   (info->c.data_vec[26]);
+		info->c.TOTAL_SECONDS                 = any_cast<double>(info->c.data_vec[22]);
+		info->c.STEP_N                        = any_cast<int>   (info->c.data_vec[23]);
+		info->c.CUTBACK                       = any_cast<int>   (info->c.data_vec[24]);
+		info->c.NEWTON_RAPHSON_MAX_ITR        = any_cast<int>   (info->c.data_vec[25]);
+		info->c.NEWTON_RAPHSON_EPS            = any_cast<double>(info->c.data_vec[26]);
+		info->c.UPDATE_CONTROL_POINT_MAX_ITR  = any_cast<int>   (info->c.data_vec[27]);
 
 		// fictitous
-		info->c.FICT_COEF                     = any_cast<double>(info->c.data_vec[27]);
+		info->c.FICT_COEF                     = any_cast<double>(info->c.data_vec[28]);
+		
+		// J integral domain
+		info->c.XI_MAX_ONLY  				  = any_cast<int>   (info->c.data_vec[29]);
+        info->c.XI_ELE_FIRST 				  = any_cast<int>   (info->c.data_vec[30]);
+		info->c.XI_ELE_LAST  				  = any_cast<int>   (info->c.data_vec[31]);
 
 		info->Total_Knot_to_mesh = (int *)calloc((Total_mesh + 1), sizeof(int));
 		info->Total_Patch_on_mesh = (int *)malloc(sizeof(int) * (Total_mesh));			  // 各メッシュ上のパッチ数
@@ -4264,7 +4270,7 @@ void Make_coupled_K_EL_globase(int El_No_loc, int El_No_glo, double *coupled_K_E
 
 		double J = Make_B_Matrix_anypoint(El_No_glo, B, &info->gp[El_No_glo].para()[i * info->DIMENSION], info);
 		if (!is_SSIGA(info)) Make_B_Matrix_anypoint(El_No_loc, BL, &info->gp[El_No_glo].opp_para_tilde()[i * info->DIMENSION], info);
-		else				 Make_B_component_small_strain_for_SSIGA(El_No_loc, BL, &info->gp[El_No_glo].opp_para_tilde()[i * info->DIMENSION], info);
+		else				 Make_B_Matrix_anypoint_for_SSIGA(El_No_loc, BL, &info->gp[El_No_glo].opp_para_tilde()[i * info->DIMENSION], info);
 
 		// BGTDBLJの計算
 		coupled_BDBJ(KIEL_SIZE_glo, KIEL_SIZE_loc, BL, B, J, K1, info);
@@ -4384,7 +4390,7 @@ double Make_B_Matrix_anypoint(int El_No, double *B, double *Local_coord, informa
 }
 
 
-double Make_B_Matrix_anypoint_for_SSIGA(int El_No, double *B, double *Local_coord, information *info)
+double Make_B_Matrix_anypoint_for_SSIGA(int ele_disp, double *B, double *para_disp, information *info)
 {
 	double J = 0.0;
 	double a_2x2[4], a_3x3[9];
@@ -4453,30 +4459,24 @@ double Make_B_Matrix_anypoint_for_SSIGA(int El_No, double *B, double *Local_coor
 				c_2x2[i * 2 + j] = 0.0;
 				for (int k = 0; k < 2; k++)
                 {
-                    c_2x2[i * 2 + j] += b_2x2[i * 2 + k] * dR_disp[k * 2 + j];
+                    c_2x2[i * 2 + j] += b_2x2[i * 2 + k] * a_2x2[k * 2 + j];
                 }
             }
         }
-
-		if (return_mode == 2 && out_c_matrix != nullptr)
-		{
-			for (int i = 0; i < 4; i++)
-				out_c_matrix[i] = c_2x2[i];
-		}
 
 		J = InverseMatrix_2x2(c_2x2);
 
 		for (i = 0; i < info->DIMENSION; i++)
 		{
-			for (j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[El_No]]; j++)
+			for (j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_disp]]; j++)
 			{
 				b[i * MAX_NO_CP_ON_ELEMENT + j] = 0.0;
 				for (k = 0; k < info->DIMENSION; k++)
-					b[i * MAX_NO_CP_ON_ELEMENT + j] += c_2x2[k][i] * dR[j * info->DIMENSION + k];
+					b[i * MAX_NO_CP_ON_ELEMENT + j] += c_2x2[k*2+i] * dR_disp[j * info->DIMENSION + k];
 			}
 		}
 
-		for (i = 0; i < info->No_Control_point_ON_ELEMENT[info->Element_patch[El_No]]; i++)
+		for (i = 0; i < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_disp]]; i++)
 		{
 			B[0 * MAX_KIEL_SIZE + 2 * i]     = b[0 * MAX_NO_CP_ON_ELEMENT + i];
 			B[0 * MAX_KIEL_SIZE + 2 * i + 1] = 0.0;
@@ -4529,25 +4529,19 @@ double Make_B_Matrix_anypoint_for_SSIGA(int El_No, double *B, double *Local_coor
             }
         }
 
-		if (return_mode == 2 && out_c_matrix != nullptr)
-		{
-			for (int i = 0; i < 9; i++)
-				out_c_matrix[i] = c_3x3[i];
-		}
-
 		J = InverseMatrix_3x3(c_3x3);
 
 		for (i = 0; i < info->DIMENSION; i++)
 		{
-			for (j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[El_No]]; j++)
+			for (j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_disp]]; j++)
 			{
 				b[i * MAX_NO_CP_ON_ELEMENT + j] = 0.0;
 				for (k = 0; k < info->DIMENSION; k++)
-					b[i * MAX_NO_CP_ON_ELEMENT + j] += c_3x3[k][i] * dR_disp[j * info->DIMENSION + k];
+					b[i * MAX_NO_CP_ON_ELEMENT + j] += c_3x3[k * 3 + i] * dR_disp[j * info->DIMENSION + k];
 			}
 		}
 
-		for (i = 0; i < info->No_Control_point_ON_ELEMENT[info->Element_patch[El_No]]; i++)
+		for (i = 0; i < info->No_Control_point_ON_ELEMENT[info->Element_patch[ele_disp]]; i++)
 		{
 			B[0 * MAX_KIEL_SIZE + 3 * i]     = b[0 * MAX_NO_CP_ON_ELEMENT + i];
 			B[0 * MAX_KIEL_SIZE + 3 * i + 1] = 0.0;
@@ -4578,6 +4572,57 @@ double Make_B_Matrix_anypoint_for_SSIGA(int El_No, double *B, double *Local_coor
 	}
 
 	return ERROR;
+}
+
+
+int trans_local_para_to_local_geo_para(int ele_disp, double *para_disp, double *para_geo, information *info)
+{
+	int i;
+	int ele_geo;
+
+	int disp_patch_num = info->Element_patch[ele_disp];		//要素番号からパッチ番号を取得
+	int geo_patch_num = disp_patch_num - info->Total_Patch_on_mesh[0];	//ジオメトリ表現のパッチ番号は、ローカルのパッチ番号と常に等しい
+
+	double para_coord_tilde[MAX_DIMENSION] = {0.0};			//ローカルの要素パラメータ座標
+	double para_coord[MAX_DIMENSION] = {0.0};				//ローカルのパッチパラメータ座標
+	double para_coord_tilde_geo[MAX_DIMENSION] = {0.0};		//ローカルジオメトリ表現の要素パラメータ座標
+
+	for (i = 0; i < info->DIMENSION; i++)
+		para_coord_tilde[i] = para_disp[i];							//要素のパラメータ座標をガウス点座標に変換
+	trans_ele_patch_coord(para_coord, para_coord_tilde, disp_patch_num, ele_disp, info);	//要素のパラメータ座標をパッチのパラメータ座標に変換
+	ele_geo = geo_ele_check(geo_patch_num, para_coord, info);							//パラメータ座標から、要素を探索
+	geo_tilde_coord(para_coord_tilde_geo, para_coord, geo_patch_num, ele_geo, info);			//パッチパラメータ座標を、ジオメトリ要素パラメータ座標に変換
+
+	for (i = 0; i < info->DIMENSION; i++)
+		para_geo[i] = para_coord_tilde_geo[i];	//要素のパラメータ座標をガウス点座標に変換
+
+	return ele_geo;
+}
+
+
+int trans_local_para_to_global_para(int ele_loc, double *para_loc, double *para_glo, information *info)
+{
+	int i;
+	int ele_glo;
+	int local_patch_num = info->Element_patch[ele_loc];		//要素番号からパッチ番号を取得
+	int geo_patch_num = local_patch_num - info->Total_Patch_on_mesh[0];	//ジオメトリ表現のパッチ番号は、ローカルのパッチ番号と常に等しい
+
+	double para_coord_glo[MAX_DIMENSION] = {0.0};			//グローバルのパラメータ空間座標
+	double para_coord_tilde[MAX_DIMENSION] = {0.0};			//ローカルの要素パラメータ座標
+	double para_coord[MAX_DIMENSION] = {0.0};				//ローカルのパッチパラメータ座標
+	double para_geo_coord_tilde[MAX_DIMENSION] = {0.0};		//ローカルジオメトリ表現の要素パラメータ座標
+	for (i = 0; i < info->DIMENSION; i++)
+		para_coord_tilde[i] = para_loc[i];													//要素のパラメータ座標をガウス点座標に変換
+	trans_ele_patch_coord(para_coord, para_coord_tilde, local_patch_num, ele_loc, info);	//要素のパラメータ座標をパッチのパラメータ座標に変換
+	int geo_e = geo_ele_check(geo_patch_num, para_coord, info);								//パラメータ座標から、要素を探索
+	geo_tilde_coord(para_geo_coord_tilde, para_coord, geo_patch_num, geo_e, info);			//パッチパラメータ座標を、ジオメトリ要素パラメータ座標に変換
+
+	geo_parameter_coord(geo_e, para_geo_coord_tilde, para_coord_glo, info);					//ジオメトリ要素パラメータ座標を、グローバルのパラメータ空間座標に変換
+
+	ele_glo = ele_check(info->Global_local_patch, para_coord_glo, info); 					// グローバルのパラメータ空間座標から要素番号を計算	
+	tilde_coord(para_glo, para_coord_glo, info->Global_local_patch, ele_glo, info);
+	
+	return ele_glo;
 }
 
 

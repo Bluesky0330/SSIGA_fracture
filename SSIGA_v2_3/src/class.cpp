@@ -126,7 +126,7 @@ void subcell::get_physical_coord(double *tilde_para, double *child_tilde_para, d
 }
 
 
-void gauss_points::set(int input_patch, int input_ele, int input_n, bool opp_flag, information *info)
+void gauss_points::set(int input_patch, int input_ele, int input_n, bool /*opp_flag*/, information *info)
 {
 	patch = input_patch;
 	ele = input_ele;
@@ -342,6 +342,8 @@ void J_point_info::init(J_info &J, information *info)
 	coord.resize(size, vector<double>(info->DIMENSION, 0.0));
 	normal.resize(size, vector<double>(info->DIMENSION, 0.0));
 	J_val.resize(size, 0.0);
+	J_val_r.clear();
+	J_val_r.resize(J.r_domain_n.size(), vector<double>(size, 0.0));
 	J_integral_area.resize(size, 0.0);
 	delta_arc_length.resize(size, 0.0);
 	delta_arc_length_at_half_para.resize(size, 0.0);
@@ -356,6 +358,31 @@ void J_point_info::init(J_info &J, information *info)
 	e_on_curve.resize(J.e_list.size());
 	sub_n = J.sub_n;
 }
+
+
+// set xi-direction integral domains
+//   max_only = true : only the largest domain (all elements in xi), first/last are ignored
+//   max_only = false: domains of first..last elements (1-based, counted from the crack front)
+void J_info::set_r_domain(bool max_only, int first, int last, information *info)
+{
+	const int n_total = info->No_Control_point[p * info->DIMENSION + r_dir] - info->Order[p * info->DIMENSION + r_dir];
+
+	r_domain_n.clear();
+	if (max_only)
+	{
+		r_domain_n.emplace_back(n_total);
+		return;
+	}
+
+	if (first < 1 || last < first || last > n_total)
+	{
+		cerr << "Error: invalid xi-direction element range (first = " << first << ", last = " << last << ", number of elements in patch " << p << " = " << n_total << ")" << endl;
+		exit(1);
+	}
+	for (int n = first; n <= last; n++)
+		r_domain_n.emplace_back(n);
+}
+
 
 
 void sub_ele_J::init(information *info)
@@ -388,14 +415,24 @@ void sub_ele_J::init(information *info)
 	}
 	
 	coord.resize(gp_num * info->DIMENSION, 0.0);
+	const bool isLocalSSIGA = is_SSIGA(info) && e >= info->Total_Element_to_mesh[1];
+	vector<double> glo_para(isLocalSSIGA ? gp_num * info->DIMENSION : 0);
 	for (int i = 0; i < gp_num; i++)
 	{
-		vector<double> R(MAX_NO_CP_ON_ELEMENT);
-		double *para_tilde_ptr = para_tilde.data() + i * info->DIMENSION;
-		shape_and_dshape(R.data(), para_tilde_ptr, e, info);
-		for (int j = 0; j < info->No_Control_point_ON_ELEMENT[p]; j++)
-			for (int k = 0; k < info->DIMENSION; k++)
-				coord[i * info->DIMENSION + k] += R[j] * info->Node_Coordinate[info->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + j] * (info->DIMENSION + 1) + k];
+		if (isLocalSSIGA)
+		{
+			double *para_tilde_ptr = para_tilde.data() + i * info->DIMENSION;
+			physical_coord_for_SSIGA(e, para_tilde_ptr, coord.data() + i * info->DIMENSION, glo_para.data() + i * info->DIMENSION, info);
+		}
+		else
+		{
+			vector<double> R(MAX_NO_CP_ON_ELEMENT);
+			double *para_tilde_ptr = para_tilde.data() + i * info->DIMENSION;
+			shape_and_dshape(R.data(), para_tilde_ptr, e, info);
+			for (int j = 0; j < info->No_Control_point_ON_ELEMENT[p]; j++)
+				for (int k = 0; k < info->DIMENSION; k++)
+					coord[i * info->DIMENSION + k] += R[j] * info->Node_Coordinate[info->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + j] * (info->DIMENSION + 1) + k];
+		}
 	}
 	
 	// for overlay
@@ -409,6 +446,14 @@ void sub_ele_J::init(information *info)
 		{
 			double *coord_ptr = coord.data() + i * info->DIMENSION;
 			double *opp_para_tilde_ptr = opp_para_tilde.data() + i * info->DIMENSION;
+			if (isLocalSSIGA)
+			{
+				double *gpara = glo_para.data() + i * info->DIMENSION;
+				overlay[i] = true;
+				overlay_ele[i] = ele_check(info->Global_local_patch, gpara, info);
+				tilde_coord(opp_para_tilde_ptr, gpara, info->Global_local_patch, overlay_ele[i], info);
+				continue;
+			}
 			int itr_n = 0, g_p = 0;
 			vector<double> out_natural_coord(info->DIMENSION, 0.0);
 			for (int j = 0; j < info->Total_Patch_on_mesh[0]; j++)

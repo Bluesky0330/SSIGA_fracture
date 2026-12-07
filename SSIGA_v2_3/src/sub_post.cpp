@@ -3,6 +3,8 @@
 #include "_sub.hpp"
 // HDF5 C++ API
 #include <H5Cpp.h>
+#include <functional>
+#include <bit>
 using namespace H5;
 
 using namespace std;
@@ -76,353 +78,273 @@ void Output_Displacement(information *info)
 }
 
 
-void calc_at_GP(information *info)
+// 任意点（要素 e のパラメータ座標 para）での 物理座標・変位・全ひずみ を求める
+static void eval_point_with_overlay(int e, double *para, double *out_coord, double *out_disp, double *out_strain, information *info)
 {
-	gp_switch(false, info);
-	int gp_n = pow_int(info->c.NG, info->DIMENSION);
+	const int D = info->DIMENSION;
+	const bool ssiga = is_SSIGA(info);
+	const bool isLocal = (Total_mesh > 1) && (e >= info->Total_Element_to_mesh[1]);
 
-	int i, j, k, l, m;
+	for (int k = 0; k < D; k++)			{ out_coord[k] = 0.0; out_disp[k] = 0.0; }
+	for (int k = 0; k < N_STRAIN; k++)	out_strain[k] = 0.0;
 
-	double data_result_shape[MAX_DIMENSION];
-	double temp_point_glo[MAX_DIMENSION];
-	double temp_para_glo[MAX_DIMENSION];
+	vector<double> R(MAX_NO_CP_ON_ELEMENT);
+	vector<double> BL(D_MATRIX_SIZE * MAX_KIEL_SIZE, 0.0);
 
-	double *B = (double *)malloc(sizeof(double) * D_MATRIX_SIZE * MAX_KIEL_SIZE);
-	double *BG = (double *)malloc(sizeof(double) * D_MATRIX_SIZE * MAX_KIEL_SIZE);
-	double *temp_disp = (double *)malloc(sizeof(double) * MAX_NO_CP_ON_ELEMENT * info->DIMENSION);
-	double *temp_disp_glo = (double *)malloc(sizeof(double) * MAX_NO_CP_ON_ELEMENT * info->DIMENSION);
-
-	FILE *fp_disp, *fp_strain, *fp_stress, *fp_rf, *fp_pc;
-	fp_disp   = fopen("_Displacement_overlay_at_GP.dat", "w");
-	fp_strain = fopen("_Strain_overlay_at_GP.dat", "w");
-	fp_stress = fopen("_Stress_overlay_at_GP.dat", "w");
-	fp_rf     = fopen("_ReactoinForce.dat", "w");
-	fp_pc     = fopen("_PhysicalCoordinate_at_GP.dat", "w");
-	if (info->DIMENSION == 2)
+	// 1 要素分の寄与（変位 = R u, ひずみ = B u）を加算
+	auto add_contribution = [&](int ele, double *R_ptr, double *BL_ptr)
 	{
-		fprintf(fp_disp,   "要素番号\tガウス点番号\tdisp_x\tdisp_y\n");
-		fprintf(fp_strain, "要素番号\tガウス点番号\txx\tyy\txy\tzz\n");
-		fprintf(fp_stress, "要素番号\tガウス点番号\txx\tyy\txy\tzz\n");
-		fprintf(fp_rf,     "コントロールポイント番号\trf_x\trf_y\n");
-		fprintf(fp_pc,     "要素番号\tガウス点番号\tx\ty\n");
-	}
-	else if (info->DIMENSION == 3)
-	{
-		fprintf(fp_disp,   "要素番号\tガウス点番号\tdisp_x\tdisp_y\tdisp_z\n");
-		fprintf(fp_strain, "要素番号\tガウス点番号\txx\tyy\tzz\txy\tyz\txz\n");
-		fprintf(fp_stress, "要素番号\tガウス点番号\txx\tyy\tzz\txy\tyz\txz\n");
-		fprintf(fp_rf,     "コントロールポイント番号\trf_x\trf_y\trf_z\n");
-		fprintf(fp_pc,     "要素番号\tガウス点番号\tx\ty\tz\n");
-	}
-
-	for (i = 0; i < info->Total_Element_to_mesh[Total_mesh]; i++)
-	{
-		int e = info->real_element[i], element_glo = 0;
-
-		for (j = 0; j < info->gp[e].n(); j++)
+		int n_cp = info->No_Control_point_ON_ELEMENT[info->Element_patch[ele]];
+		for (int a = 0; a < n_cp; a++)
 		{
-			// B matrix
-			Make_B_Matrix_anypoint(e, B, &info->gp[e].para()[j * info->DIMENSION], info);
+			int cp = info->Controlpoint_of_Element[ele * MAX_NO_CP_ON_ELEMENT + a];
+			for (int l = 0; l < D; l++)
+			{
+				double d = info->disp[cp * D + l];
+				out_disp[l] += R_ptr[a] * d;
+				for (int k = 0; k < D_MATRIX_SIZE; k++)
+					out_strain[k] += BL_ptr[k * MAX_KIEL_SIZE + a * D + l] * d;
+			}
+		}
+	};
 
-			for (k = 0; k < info->DIMENSION; k++)
-				data_result_shape[k] = 0.0;
+	double glo_para[MAX_DIMENSION] = {0.0};	
+	if (ssiga && isLocal)
+	{
+		physical_coord_for_SSIGA(e, para, out_coord, glo_para, info);
+		Bspline_shape_and_dshape(R.data(), para, e, info);
+	}
+	else
+	{
+		shape_and_dshape(R.data(), para, e, info);
+		for (int a = 0; a < info->No_Control_point_ON_ELEMENT[info->Element_patch[e]]; a++)
+			for (int k = 0; k < D; k++)
+				out_coord[k] += R[a] * info->Node_Coordinate[info->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + a] * (D + 1) + k];
+	}
+	Make_B_Linear_small_strain(e, para, BL.data(), info);
+	add_contribution(e, R.data(), BL.data());
 
-			// make displacement, temp_disp
-			vector<double> R(MAX_NO_CP_ON_ELEMENT);
-			shape_and_dshape(R.data(), &info->gp[e].para()[j * info->DIMENSION], e, info);
-			for (k = 0; k < info->No_Control_point_ON_ELEMENT[info->Element_patch[e]]; k++)
-				for (l = 0; l < info->DIMENSION; l++)
+	if (Total_mesh < 2)
+		return;
+
+	int opp_e = -1;
+	double opp_tilde[MAX_DIMENSION] = {0.0};
+	double opp_para[MAX_DIMENSION] = {0.0};
+	bool opp_is_Bspline = false;
+
+	if (ssiga && isLocal)				// SSIGA ローカル → グローバル
+	{
+		opp_e = ele_check(info->Global_local_patch, glo_para, info);
+		tilde_coord(opp_tilde, glo_para, info->Global_local_patch, opp_e, info);
+	}
+	else if (ssiga && !isLocal)			// SSIGA グローバル → ローカル
+	{
+		int p = info->Element_patch[e];
+		if (p == info->Global_local_patch)
+		{
+			double xi_patch[MAX_DIMENSION] = {0.0};
+			trans_ele_patch_coord(xi_patch, para, p, e, info);
+			for (int j = info->Total_Patch_to_mesh[1]; j < info->Total_Patch_to_mesh[Total_mesh]; j++)
+				if (calc_local_patch_parameter_coord(xi_patch, j, opp_para, info) != ERROR)
 				{
-					double d = info->Displacement[info->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + k] * info->DIMENSION + l];
-					data_result_shape[l] += R[k] * info->Node_Coordinate[info->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + l];
-					info->Displacement_at_GP[e * gp_n * info->DIMENSION + j * info->DIMENSION + l] += R[k] * d;
-					temp_disp[k * info->DIMENSION + l] = d;
+					opp_e = ele_check(j, opp_para, info);
+					tilde_coord(opp_tilde, opp_para, j, opp_e, info);
+					opp_is_Bspline = true;
+					break;
 				}
-
-			// overlay
-			if (i >= info->Total_Element_on_mesh[0])
-			{
-				// make temp_point_glo
-				int itr_n = 0, glo_patch = 0;
-				for (k = 0; k < info->Total_Patch_on_mesh[0]; k++)
-				{
-					itr_n = calc_patch_parameter_coord(data_result_shape, k, temp_para_glo, info);
-					glo_patch = k;
-					if (itr_n != ERROR)
-						break;
-				}
-
-				element_glo = ele_check(glo_patch, temp_para_glo, info);
-				tilde_coord(temp_point_glo, temp_para_glo, glo_patch, element_glo, info);
-
-				// BG matrix
-				Make_B_Matrix_anypoint(element_glo, BG, temp_point_glo, info);
-
-				// overlay displacement, make temp_disp_glo
-				vector<double> R_glo(MAX_NO_CP_ON_ELEMENT);
-				shape_and_dshape(R_glo.data(), temp_point_glo, element_glo, info);
-				for (k = 0; k < info->No_Control_point_ON_ELEMENT[info->Element_patch[element_glo]]; k++)
-					for (l = 0; l < info->DIMENSION; l++)
-					{
-						double d_glo = info->Displacement[info->Controlpoint_of_Element[element_glo * MAX_NO_CP_ON_ELEMENT + k] * info->DIMENSION + l];
-						info->Displacement_at_GP[e * gp_n * info->DIMENSION + j * info->DIMENSION + l] += R_glo[k] * d_glo;
-						temp_disp_glo[k * info->DIMENSION + l] = d_glo;
-					}
-			}
-
-			int ii = e * gp_n + j;
-
-			// strain
-			int KIEL_SIZE = info->No_Control_point_ON_ELEMENT[info->Element_patch[e]] * info->DIMENSION;
-			for (k = 0; k < D_MATRIX_SIZE; k++)
-				for (l = 0; l < KIEL_SIZE; l++)
-					info->Strain_at_GP[ii * N_STRAIN + k] += B[k * MAX_KIEL_SIZE + l] * temp_disp[l];
-
-			// overlay strain
-			if (i >= info->Total_Element_on_mesh[0])
-			{
-				int KIEL_SIZE_glo = info->No_Control_point_ON_ELEMENT[info->Element_patch[element_glo]] * info->DIMENSION;
-				for (k = 0; k < D_MATRIX_SIZE; k++)
-					for (l = 0; l < KIEL_SIZE_glo; l++)
-						info->Strain_at_GP[ii * N_STRAIN + k] += BG[k * MAX_KIEL_SIZE + l] * temp_disp_glo[l];
-			}
-
-			// stress
-			for (k = 0; k < D_MATRIX_SIZE; k++)
-				for (l = 0; l < D_MATRIX_SIZE; l++)
-					info->Stress_at_GP[ii * N_STRESS + k] += info->D[k * D_MATRIX_SIZE + l] * info->Strain_at_GP[ii * N_STRAIN + l];
-
-			// if DIMENSION == 2, make strain zz, stress zz
-			if (info->DIMENSION == 2)
-			{
-				// 平面応力状態
-				if (info->c.DM == 0)
-					info->Strain_at_GP[ii * N_STRAIN + 3] = - 1.0 * nu / E * (info->Stress_at_GP[ii * N_STRESS + 0] + info->Stress_at_GP[ii * N_STRESS + 1]);
-				// 平面ひずみ状態
-				else if (info->c.DM == 1)
-					info->Stress_at_GP[ii * N_STRESS + 3] = E * nu / (1.0 + nu) / (1.0 - 2.0 * nu) * (info->Strain_at_GP[ii * N_STRAIN + 0] + info->Strain_at_GP[ii * N_STRAIN + 1]);
-			}
-
-			// Reaction Force
-			double J = Make_Jac_anypoint(e, &info->gp[e].para()[j * info->DIMENSION], info);
-			for (k = 0; k < D_MATRIX_SIZE; k++)
-				for (l = 0; l < info->DIMENSION; l++)
-					for (m = 0; m < info->No_Control_point_ON_ELEMENT[info->Element_patch[e]]; m++)
-						info->ReactionForce[info->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + m] * info->DIMENSION + l] += B[k * MAX_KIEL_SIZE + m * info->DIMENSION + l] * info->Stress_at_GP[ii * N_STRESS + k] * info->gp[e].w()[j] * J;
-
-			// output file
-			// displacement
-			fprintf(fp_disp, "%d\t%d", e, j);
-			for (k = 0; k < info->DIMENSION; k++)
-				fprintf(fp_disp, "\t%.15e", info->Displacement_at_GP[ii * info->DIMENSION + k]);
-			fprintf(fp_disp, "\n");
-
-			// strain
-			fprintf(fp_strain, "%d\t%d", e, j);
-			for (k = 0; k < N_STRAIN; k++)
-				fprintf(fp_strain, "\t%.15e", info->Strain_at_GP[ii * N_STRAIN + k]);
-			fprintf(fp_strain, "\n");
-
-			// stress
-			fprintf(fp_stress, "%d\t%d", e, j);
-			for (k = 0; k < N_STRESS; k++)
-				fprintf(fp_stress, "\t%.15e", info->Stress_at_GP[ii * N_STRESS + k]);
-			fprintf(fp_stress, "\n");
-
-			// physical coordinate
-			fprintf(fp_pc, "%d\t%d", e, j);
-			for (k = 0; k < info->DIMENSION; k++)
-				fprintf(fp_pc, "\t%.15e", data_result_shape[k]);
-			fprintf(fp_pc, "\n");
 		}
 	}
-
-	// Reaction Force
-	for (i = 0; i < info->Total_Control_Point_to_mesh[Total_mesh]; i++)
+	else								// SIGA
 	{
-		fprintf(fp_rf, "%d", i);
-		for (j = 0; j < info->DIMENSION; j++)
-			fprintf(fp_rf, "\t%.15e", info->ReactionForce[i * info->DIMENSION + j]);
-		fprintf(fp_rf, "\n");
+		int start = isLocal ? 0 : info->Total_Patch_to_mesh[1];
+		int end   = isLocal ? info->Total_Patch_to_mesh[1] : info->Total_Patch_to_mesh[Total_mesh];
+		for (int j = start; j < end; j++)
+			if (calc_patch_parameter_coord(out_coord, j, opp_para, info) != ERROR)
+			{
+				opp_e = ele_check(j, opp_para, info);
+				tilde_coord(opp_tilde, opp_para, j, opp_e, info);
+				break;
+			}
+	}
+
+	if (opp_e < 0 || opp_e == ERROR)
+		return;
+
+	vector<double> R_opp(MAX_NO_CP_ON_ELEMENT);
+	vector<double> BL_opp(D_MATRIX_SIZE * MAX_KIEL_SIZE, 0.0);
+	if (opp_is_Bspline)	Bspline_shape_and_dshape(R_opp.data(), opp_tilde, opp_e, info);
+	else				shape_and_dshape(R_opp.data(), opp_tilde, opp_e, info);
+	Make_B_Linear_small_strain(opp_e, opp_tilde, BL_opp.data(), info);
+	add_contribution(opp_e, R_opp.data(), BL_opp.data());
+}
+
+
+static void set_2D_zz(double *strain, double *stress, information *info)
+{
+	if (info->DIMENSION != 2)
+		return;
+	if (info->c.DM == 0)		// 平面応力
+	{
+		strain[3] = -nu / E * (stress[0] + stress[1]);
+		stress[3] = 0.0;
+	}
+	else if (info->c.DM == 1)	// 平面ひずみ
+	{
+		strain[3] = 0.0;
+		stress[3] = nu * (stress[0] + stress[1]);
 	}
 }
 
 
-void calc_at_ele_vertex(information *info)
+static FILE *open_step_file(const char *base, int step)
 {
-	int vertex_n = pow_int(2, info->DIMENSION);
-	double *point_array = (double *)malloc(sizeof(double) * vertex_n * info->DIMENSION);
+	char name[512];
+	snprintf(name, sizeof(name), "%s_step%04d.dat", base, step);
+	FILE *fp = fopen(name, "w");
+	if (fp == NULL)
+	{
+		fprintf(stderr, "Error: cannot open %s\n", name);
+		exit(1);
+	}
+	return fp;
+}
 
-	int counter = 0;
+
+static void write_headers(FILE *fp_disp, FILE *fp_strain, FILE *fp_stress, FILE *fp_pc, const char *label, int step, double time, information *info)
+{
+	FILE *fps[4] = {fp_disp, fp_strain, fp_stress, fp_pc};
+	for (FILE *fp : fps)
+		fprintf(fp, "# step %d, time %.15e\n", step, time);
+
 	if (info->DIMENSION == 2)
 	{
-		point_array[counter] = -1.0;	point_array[counter + 1] = -1.0;	counter += 2;
-		point_array[counter] =  1.0;	point_array[counter + 1] = -1.0;	counter += 2;
-		point_array[counter] = -1.0;	point_array[counter + 1] =  1.0;	counter += 2;
-		point_array[counter] =  1.0;	point_array[counter + 1] =  1.0;
+		fprintf(fp_disp,   "要素番号\t%s\tdisp_x\tdisp_y\n", label);
+		fprintf(fp_strain, "要素番号\t%s\txx\tyy\txy\tzz\n", label);
+		fprintf(fp_stress, "要素番号\t%s\txx\tyy\txy\tzz\n", label);
+		fprintf(fp_pc,     "要素番号\t%s\tx\ty\n", label);
 	}
 	else if (info->DIMENSION == 3)
 	{
-		point_array[counter] = -1.0;	point_array[counter + 1] = -1.0;	point_array[counter + 2] = -1.0;	counter += 3;
-		point_array[counter] =  1.0;	point_array[counter + 1] = -1.0;	point_array[counter + 2] = -1.0;	counter += 3;
-		point_array[counter] = -1.0;	point_array[counter + 1] =  1.0;	point_array[counter + 2] = -1.0;	counter += 3;
-		point_array[counter] =  1.0;	point_array[counter + 1] =  1.0;	point_array[counter + 2] = -1.0;	counter += 3;
-		point_array[counter] = -1.0;	point_array[counter + 1] = -1.0;	point_array[counter + 2] =  1.0;	counter += 3;
-		point_array[counter] =  1.0;	point_array[counter + 1] = -1.0;	point_array[counter + 2] =  1.0;	counter += 3;
-		point_array[counter] = -1.0;	point_array[counter + 1] =  1.0;	point_array[counter + 2] =  1.0;	counter += 3;
-		point_array[counter] =  1.0;	point_array[counter + 1] =  1.0;	point_array[counter + 2] =  1.0;
+		fprintf(fp_disp,   "要素番号\t%s\tdisp_x\tdisp_y\tdisp_z\n", label);
+		fprintf(fp_strain, "要素番号\t%s\txx\tyy\tzz\txy\tyz\txz\n", label);
+		fprintf(fp_stress, "要素番号\t%s\txx\tyy\tzz\txy\tyz\txz\n", label);
+		fprintf(fp_pc,     "要素番号\t%s\tx\ty\tz\n", label);
 	}
+}
 
-	int i, j, k, l;
 
-	double temp_point[MAX_DIMENSION];
-	double data_result_shape[MAX_DIMENSION];
-	double temp_point_glo[MAX_DIMENSION];
-	double temp_para_glo[MAX_DIMENSION];
+static void write_line(FILE *fp, int e, int j, const double *v, int n)
+{
+	fprintf(fp, "%d\t%d", e, j);
+	for (int k = 0; k < n; k++)
+		fprintf(fp, "\t%.15e", v[k]);
+	fprintf(fp, "\n");
+}
 
-	double *B = (double *)malloc(sizeof(double) * D_MATRIX_SIZE * MAX_KIEL_SIZE);
-	double *BG = (double *)malloc(sizeof(double) * D_MATRIX_SIZE * MAX_KIEL_SIZE);
-	double *temp_disp = (double *)malloc(sizeof(double) * MAX_NO_CP_ON_ELEMENT * info->DIMENSION);
-	double *temp_disp_glo = (double *)malloc(sizeof(double) * MAX_NO_CP_ON_ELEMENT * info->DIMENSION);
 
-	FILE *fp_disp, *fp_strain, *fp_stress, *fp_pc;
-	fp_disp   = fopen("_Displacement_overlay_at_ele_vertex.dat", "w");
-	fp_strain = fopen("_Strain_overlay_at_ele_vertex.dat", "w");
-	fp_stress = fopen("_Stress_overlay_at_ele_vertex.dat", "w");
-	fp_pc     = fopen("_PhysicalCoordinate_at_ele_vertex.dat", "w");
-	if (info->DIMENSION == 2)
+// ガウス点での 変位・全ひずみ・応力・物理座標 をステップごとに出力
+//   応力は GP に保存されている（収束済み）応力 = 弾塑性でも正しい値
+void calc_at_GP(information *info, int step, double time)
+{
+	gp_switch(true, info);	// 内部状態変数は拡張ガウス点側に保存されている
+
+	FILE *fp_disp   = open_step_file("_Displacement_overlay_at_GP", step);
+	FILE *fp_strain = open_step_file("_Strain_overlay_at_GP", step);
+	FILE *fp_stress = open_step_file("_Stress_overlay_at_GP", step);
+	FILE *fp_pc     = open_step_file("_PhysicalCoordinate_at_GP", step);
+	write_headers(fp_disp, fp_strain, fp_stress, fp_pc, "ガウス点番号", step, time, info);
+
+	const int D = info->DIMENSION;
+	for (int re = 0; re < info->real_Total_Element_to_mesh[Total_mesh]; re++)
 	{
-		fprintf(fp_disp,   "要素番号\t頂点番号\tdisp_x\tdisp_y\n");
-		fprintf(fp_strain, "要素番号\t頂点番号\txx\tyy\txy\tzz\n");
-		fprintf(fp_stress, "要素番号\t頂点番号\txx\tyy\txy\tzz\n");
-		fprintf(fp_pc,     "要素番号\t頂点番号\tx\ty\n");
-	}
-	else if (info->DIMENSION == 3)
-	{
-		fprintf(fp_disp,   "要素番号\t頂点番号\tdisp_x\tdisp_y\tdisp_z\n");
-		fprintf(fp_strain, "要素番号\t頂点番号\txx\tyy\tzz\txy\tyz\txz\n");
-		fprintf(fp_stress, "要素番号\t頂点番号\txx\tyy\tzz\txy\tyz\txz\n");
-		fprintf(fp_pc,     "要素番号\t頂点番号\tx\ty\tz\n");
-	}
-
-	for (i = 0; i < info->Total_Element_to_mesh[Total_mesh]; i++)
-	{
-		int e = info->real_element[i], element_glo = 0;
-
-		for (j = 0; j < vertex_n; j++)
+		int e = info->real_element[re];
+		for (int j = 0; j < info->gp[e].n(); j++)
 		{
-			// make temp_point
-			for (k = 0; k < info->DIMENSION; k++)
-				temp_point[k] = point_array[j * info->DIMENSION + k];
+			double coord[MAX_DIMENSION], disp[MAX_DIMENSION];
+			double strain[6] = {0.0}, stress[6] = {0.0};
 
-			// B matrix
-			Make_B_Matrix_anypoint(e, B, temp_point, info);
+			eval_point_with_overlay(e, &info->gp[e].para()[j * D], coord, disp, strain, info);
 
-			for (k = 0; k < info->DIMENSION; k++)
-				data_result_shape[k] = 0.0;
+			for (int k = 0; k < D_MATRIX_SIZE; k++)
+				stress[k] = info->gp[e].stress()[j * D_MATRIX_SIZE + k];
+			set_2D_zz(strain, stress, info);
 
-			// make displacement, temp_disp
-			vector<double> R(MAX_NO_CP_ON_ELEMENT);
-			shape_and_dshape(R.data(), temp_point, e, info);
-			for (k = 0; k < info->No_Control_point_ON_ELEMENT[info->Element_patch[e]]; k++)
-				for (l = 0; l < info->DIMENSION; l++)
-				{
-					double d = info->Displacement[info->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + k] * info->DIMENSION + l];
-					data_result_shape[l] += R[k] * info->Node_Coordinate[info->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + k] * (info->DIMENSION + 1) + l];
-					info->Displacement_at_ele_vertex[e * vertex_n * info->DIMENSION + j * info->DIMENSION + l] += R[k] * d;
-					temp_disp[k * info->DIMENSION + l] = d;
-				}
-
-			// overlay
-			if (i >= info->Total_Element_on_mesh[0])
-			{
-				// make temp_point_glo
-				int itr_n = 0, glo_patch = 0;
-				for (k = 0; k < info->Total_Patch_on_mesh[0]; k++)
-				{
-					itr_n = calc_patch_parameter_coord(data_result_shape, k, temp_para_glo, info);
-					glo_patch = k;
-					if (itr_n != ERROR)
-						break;
-				}
-
-				element_glo = ele_check(glo_patch, temp_para_glo, info);
-				tilde_coord(temp_point_glo, temp_para_glo, glo_patch, element_glo, info);
-
-				// BG matrix
-				Make_B_Matrix_anypoint(element_glo, BG, temp_point_glo, info);
-
-				// overlay displacement, make temp_disp_glo
-				vector<double> R_glo(MAX_NO_CP_ON_ELEMENT);
-				shape_and_dshape(R_glo.data(), temp_point_glo, element_glo, info);
-				for (k = 0; k < info->No_Control_point_ON_ELEMENT[info->Element_patch[element_glo]]; k++)
-					for (l = 0; l < info->DIMENSION; l++)
-					{
-						double d_glo = info->Displacement[info->Controlpoint_of_Element[element_glo * MAX_NO_CP_ON_ELEMENT + k] * info->DIMENSION + l];
-						info->Displacement_at_ele_vertex[e * vertex_n * info->DIMENSION + j * info->DIMENSION + l] += R_glo[k] * d_glo;
-						temp_disp_glo[k * info->DIMENSION + l] = d_glo;
-					}
-			}
-
-			int ii = e * vertex_n + j;
-
-			// strain
-			int KIEL_SIZE = info->No_Control_point_ON_ELEMENT[info->Element_patch[e]] * info->DIMENSION;
-			for (k = 0; k < D_MATRIX_SIZE; k++)
-				for (l = 0; l < KIEL_SIZE; l++)
-					info->Strain_at_ele_vertex[ii * N_STRAIN + k] += B[k * MAX_KIEL_SIZE + l] * temp_disp[l];
-
-			// overlay strain
-			if (i >= info->Total_Element_on_mesh[0])
-			{
-				int KIEL_SIZE_glo = info->No_Control_point_ON_ELEMENT[info->Element_patch[element_glo]] * info->DIMENSION;
-				for (k = 0; k < D_MATRIX_SIZE; k++)
-					for (l = 0; l < KIEL_SIZE_glo; l++)
-						info->Strain_at_ele_vertex[ii * N_STRAIN + k] += BG[k * MAX_KIEL_SIZE + l] * temp_disp_glo[l];
-			}
-
-			// stress
-			for (k = 0; k < D_MATRIX_SIZE; k++)
-				for (l = 0; l < D_MATRIX_SIZE; l++)
-					info->Stress_at_ele_vertex[ii * N_STRESS + k] += info->D[k * D_MATRIX_SIZE + l] * info->Strain_at_ele_vertex[ii * N_STRAIN + l];
-
-			// if DIMENSION == 2, make strain zz, stress zz
-			if (info->DIMENSION == 2)
-			{
-				// 平面応力状態
-				if (info->c.DM == 0)
-					info->Strain_at_ele_vertex[ii * N_STRAIN + 3] = - 1.0 * nu / E * (info->Stress_at_ele_vertex[ii * N_STRESS + 0] + info->Stress_at_ele_vertex[ii * N_STRESS + 1]);
-				// 平面ひずみ状態
-				else if (info->c.DM == 1)
-					info->Stress_at_ele_vertex[ii * N_STRESS + 3] = E * nu / (1.0 + nu) / (1.0 - 2.0 * nu) * (info->Strain_at_ele_vertex[ii * N_STRAIN + 0] + info->Strain_at_ele_vertex[ii * N_STRAIN + 1]);
-			}
-
-			// output file
-			// displacement
-			fprintf(fp_disp, "%d\t%d", e, j);
-			for (k = 0; k < info->DIMENSION; k++)
-				fprintf(fp_disp, "\t%.15e", info->Displacement_at_ele_vertex[ii * info->DIMENSION + k]);
-			fprintf(fp_disp, "\n");
-
-			// strain
-			fprintf(fp_strain, "%d\t%d", e, j);
-			for (k = 0; k < N_STRAIN; k++)
-				fprintf(fp_strain, "\t%.15e", info->Strain_at_ele_vertex[ii * N_STRAIN + k]);
-			fprintf(fp_strain, "\n");
-
-			// stress
-			fprintf(fp_stress, "%d\t%d", e, j);
-			for (k = 0; k < N_STRESS; k++)
-				fprintf(fp_stress, "\t%.15e", info->Stress_at_ele_vertex[ii * N_STRESS + k]);
-			fprintf(fp_stress, "\n");
-
-			// physical coordinate
-			fprintf(fp_pc, "%d\t%d", e, j);
-			for (k = 0; k < info->DIMENSION; k++)
-				fprintf(fp_pc, "\t%.15e", data_result_shape[k]);
-			fprintf(fp_pc, "\n");
+			write_line(fp_disp,   e, j, disp,   D);
+			write_line(fp_strain, e, j, strain, N_STRAIN);
+			write_line(fp_stress, e, j, stress, N_STRESS);
+			write_line(fp_pc,     e, j, coord,  D);
 		}
 	}
+
+	fclose(fp_disp);
+	fclose(fp_strain);
+	fclose(fp_stress);
+	fclose(fp_pc);
+}
+
+
+// 要素頂点での 変位・全ひずみ・応力・物理座標 をステップごとに出力
+//   線形解析 : 応力 = D ε（旧コードと同じ）
+//   非線形   : 頂点には内部状態がないため、ParaView 出力と同じ GP 平均応力（stress_at_connectivity）を使う
+void calc_at_ele_vertex(information *info, int step, double time)
+{
+	const int D = info->DIMENSION;
+	const int vertex_n = pow_int(2, D);
+	const int point_on_element = pow_int(3, D);
+
+	// 頂点の並び（x が最速, 次に y, z） → Connectivity の点番号
+	static const int vtx_to_cnt_2D[4] = {0, 1, 3, 2};
+	static const int vtx_to_cnt_3D[8] = {0, 1, 3, 2, 4, 5, 7, 6};
+	const int *vtx_to_cnt = (D == 2) ? vtx_to_cnt_2D : vtx_to_cnt_3D;
+
+	vector<double> point_array(vertex_n * D);
+	for (int v = 0; v < vertex_n; v++)
+		for (int k = 0; k < D; k++)
+			point_array[v * D + k] = ((v >> k) & 1) ? 1.0 : -1.0;
+
+	FILE *fp_disp   = open_step_file("_Displacement_overlay_at_ele_vertex", step);
+	FILE *fp_strain = open_step_file("_Strain_overlay_at_ele_vertex", step);
+	FILE *fp_stress = open_step_file("_Stress_overlay_at_ele_vertex", step);
+	FILE *fp_pc     = open_step_file("_PhysicalCoordinate_at_ele_vertex", step);
+	write_headers(fp_disp, fp_strain, fp_stress, fp_pc, "頂点番号", step, time, info);
+
+	const bool isLinear = (info->c.ANALYSIS_MODE_0 == 0);
+
+	for (int re = 0; re < info->real_Total_Element_to_mesh[Total_mesh]; re++)
+	{
+		int e = info->real_element[re];
+		for (int j = 0; j < vertex_n; j++)
+		{
+			double coord[MAX_DIMENSION], disp[MAX_DIMENSION];
+			double strain[6] = {0.0}, stress[6] = {0.0};
+
+			eval_point_with_overlay(e, &point_array[j * D], coord, disp, strain, info);
+
+			if (isLinear)
+			{
+				for (int k = 0; k < D_MATRIX_SIZE; k++)
+					for (int l = 0; l < D_MATRIX_SIZE; l++)
+						stress[k] += info->D[k * D_MATRIX_SIZE + l] * strain[l];
+			}
+			else
+			{
+				int cnt = info->Connectivity[e * point_on_element + vtx_to_cnt[j]];
+				for (int k = 0; k < D_MATRIX_SIZE; k++)
+					stress[k] = info->stress_at_connectivity[cnt * N_STRESS + k];
+			}
+			set_2D_zz(strain, stress, info);
+
+			write_line(fp_disp,   e, j, disp,   D);
+			write_line(fp_strain, e, j, strain, N_STRAIN);
+			write_line(fp_stress, e, j, stress, N_STRESS);
+			write_line(fp_pc,     e, j, coord,  D);
+		}
+	}
+
+	fclose(fp_disp);
+	fclose(fp_strain);
+	fclose(fp_stress);
+	fclose(fp_pc);
 }
 
 
@@ -674,7 +596,8 @@ void output_for_paraview_timestep(information *info, double factor)
 	char str_loc_cp[256] = "local_patch_control_point.xmf2";
 	char str_loc_bl[256] = "local_patch_boundary_line.xmf2";
 	static FILE *fp_loc = fopen(str_loc, "w");
-	static FILE *fp_loc_cp = fopen(str_loc_cp, "w");
+	// SS-IGA のローカルは変位用の B-spline だけで物理空間の制御点を持たないので、制御点は出力しない
+	static FILE *fp_loc_cp = is_SSIGA(info) ? nullptr : fopen(str_loc_cp, "w");
 	static FILE *fp_loc_bl = fopen(str_loc_bl, "w");
 
 	// set digit, point_on_element, geometry_type, element_type
@@ -735,10 +658,13 @@ void output_for_paraview_timestep(information *info, double factor)
 		fprintf(fp_loc, "  <Domain>\n");
 		fprintf(fp_loc, "    <Grid Name=\"local_patch.xmf2\" CollectionType=\"Temporal\" GridType=\"Collection\">\n");
 
-		fprintf(fp_loc_cp, "<?xml version=\"1.0\" ?>\n");
-		fprintf(fp_loc_cp, "<Xdmf Version=\"2.0\">\n");
-		fprintf(fp_loc_cp, "  <Domain>\n");
-		fprintf(fp_loc_cp, "    <Grid Name=\"local_patch_control_point.xmf2\" CollectionType=\"Temporal\" GridType=\"Collection\">\n");
+		if (fp_loc_cp)
+		{
+			fprintf(fp_loc_cp, "<?xml version=\"1.0\" ?>\n");
+			fprintf(fp_loc_cp, "<Xdmf Version=\"2.0\">\n");
+			fprintf(fp_loc_cp, "  <Domain>\n");
+			fprintf(fp_loc_cp, "    <Grid Name=\"local_patch_control_point.xmf2\" CollectionType=\"Temporal\" GridType=\"Collection\">\n");
+		}
 
 		fprintf(fp_loc_bl, "<?xml version=\"1.0\" ?>\n");
 		fprintf(fp_loc_bl, "<Xdmf Version=\"2.0\">\n");
@@ -1091,7 +1017,8 @@ void output_for_paraview_timestep(information *info, double factor)
 				fprintf(fp_loc, "      </Grid>\n");
 			}
 
-			// middle step local control point
+			// middle step local control point（SS-IGA では出力しない）
+			if (fp_loc_cp)
 			{
 				fprintf(fp_loc_cp, "      <Grid Name=\"step%d\" GridType=\"Collection\">\n", step);
 				fprintf(fp_loc_cp, "        <Time Value=\"%.20e\"/>\n", time);
@@ -1678,7 +1605,8 @@ void output_for_paraview_timestep(information *info, double factor)
 				fprintf(fp_loc, "      </Grid>\n");
 			}
 
-			// middle step local control point
+			// middle step local control point（SS-IGA では出力しない）
+			if (fp_loc_cp)
 			{
 				fprintf(fp_loc_cp, "      <Grid Name=\"step%d\" GridType=\"Collection\">\n", step);
 				fprintf(fp_loc_cp, "        <Time Value=\"%.20e\"/>\n", time);
@@ -2380,7 +2308,8 @@ void output_for_paraview_timestep(information *info, double factor)
 				fprintf(fp_loc, "      </Grid>\n");
 			}
 	
-			// middle step local control point
+			// middle step local control point（SS-IGA では出力しない）
+			if (fp_loc_cp)
 			{
 				fprintf(fp_loc_cp, "      <Grid Name=\"step%d\" GridType=\"Collection\">\n", step);
 				fprintf(fp_loc_cp, "        <Time Value=\"%.20e\"/>\n", time);
@@ -2392,7 +2321,7 @@ void output_for_paraview_timestep(information *info, double factor)
 				fprintf(fp_loc_cp, "            <DataItem Reference=\"XML\">/Xdmf/Domain/Grid/Grid[%d]//Grid/DataItem[@Name=&quot;xyz&quot;]</DataItem>\n", step + 1);
 				fprintf(fp_loc_cp, "          </Geometry>\n");
 				fprintf(fp_loc_cp, "          <DataItem Name=\"xyz\" Dimensions=\"%d %d\" ItemType=\"Uniform\" NumberType=\"Float\" Precision=\"8\" Format=\"HDF\">\n", info->Total_Control_Point_to_mesh[Total_mesh] - info->Total_Control_Point_to_mesh[1], info->DIMENSION);
-				fprintf(fp_loc_cp, "            %s/local_patch_cp_step%d.h5:/xyz\n", "./bin", step);
+				fprintf(fp_loc_cp, "            %s/local_cp_step%d.h5:/xyz\n", "./bin", step);
 				fprintf(fp_loc_cp, "          </DataItem>\n");
 				{
 					string h5name = string("./bin/local_cp_step") + to_string(step) + ".h5";
@@ -2413,7 +2342,7 @@ void output_for_paraview_timestep(information *info, double factor)
 					dset_cp_xyz.write(buf_cp_xyz.data(), PredType::NATIVE_DOUBLE);
 				}
 				fprintf(fp_loc_cp, "          <DataItem Name=\"ien\" Dimensions=\"%d 1\" ItemType=\"Uniform\" NumberType=\"Int\" Format=\"HDF\">\n", info->Total_Control_Point_to_mesh[Total_mesh] - info->Total_Control_Point_to_mesh[1]);
-				fprintf(fp_loc_cp, "            %s/local_patch_cp_step%d.h5:/ien\n", "./bin", step);
+				fprintf(fp_loc_cp, "            %s/local_cp_step%d.h5:/ien\n", "./bin", step);
 				fprintf(fp_loc_cp, "          </DataItem>\n");
 				{
 					string h5name = string("./bin/local_cp_step") + to_string(step) + string(".h5");
@@ -2502,20 +2431,332 @@ void output_for_paraview_timestep(information *info, double factor)
 		fprintf(fp_loc, "  </Domain>\n");
 		fprintf(fp_loc, "</Xdmf>\n");
 
-		fprintf(fp_loc_cp, "    </Grid>\n");
-		fprintf(fp_loc_cp, "  </Domain>\n");
-		fprintf(fp_loc_cp, "</Xdmf>\n");
+		if (fp_loc_cp)
+		{
+			fprintf(fp_loc_cp, "    </Grid>\n");
+			fprintf(fp_loc_cp, "  </Domain>\n");
+			fprintf(fp_loc_cp, "</Xdmf>\n");
+		}
 
 		fprintf(fp_loc_bl, "    </Grid>\n");
 		fprintf(fp_loc_bl, "  </Domain>\n");
 		fprintf(fp_loc_bl, "</Xdmf>\n");
 	}
 
+	// ガウス点・要素頂点での値（ステップごと）
+	if (info->c.CALC_ON_GP)
+		calc_at_GP(info, step, time);
+	if (info->c.CALC_ON_ELE_VERTEX)
+		calc_at_ele_vertex(info, step, time);
+
 	step++;
 
 	printf("Finish 'output_for_paraview_timestep'\n\n");
 }
 
+
+// 形状のみの出力（legacy VTK, BINARY）
+namespace
+{
+	struct vtk_mesh
+	{
+		vector<double> pts;			// 3 成分 (2D は z = 0)
+		vector<int> conn;			// 連結（セルごとの点番号）
+		vector<int> offs;			// セルの終端位置
+		vector<int> types;			// VTK セル型
+		vector<int> ele, patch, mesh;	// セルデータ
+	};
+
+	struct rgb { unsigned char r, g, b; };
+	constexpr rgb GLO_FACE = {255, 255, 255}, GLO_EDGE = {0, 0, 0};
+	constexpr rgb LOC_FACE = {0, 255, 255},   LOC_EDGE = {0, 0, 255};
+
+	// 要素 e の要素パラメータ座標 xi ([-1, 1]^D) → 出力座標 x (D 成分)
+	using coord_func = std::function<void(int e, const double *xi, double *x)>;
+
+	int add_point(vtk_mesh &m, const double *x, int D)
+	{
+		int id = (int)(m.pts.size() / 3);
+		for (int k = 0; k < 3; k++)
+			m.pts.push_back(k < D ? x[k] : 0.0);
+		return id;
+	}
+
+	void add_cell(vtk_mesh &m, const vector<int> &ids, int type, int e, int p, int mesh_n)
+	{
+		m.conn.insert(m.conn.end(), ids.begin(), ids.end());
+		m.offs.push_back((int)m.conn.size());
+		m.types.push_back(type);
+		m.ele.push_back(e);
+		m.patch.push_back(p);
+		m.mesh.push_back(mesh_n);
+	}
+
+	// 要素を nsub^D 個の線形セル（2D: VTK_QUAD, 3D: VTK_HEXAHEDRON）に分割して追加
+	void add_element_cells(vtk_mesh &m, int e, int nsub, const coord_func &f, information *info)
+	{
+		const int D = info->DIMENSION;
+		const int np = nsub + 1;
+		const int n_all = (D == 2) ? np * np : np * np * np;
+		vector<int> id(n_all);
+		double xi[MAX_DIMENSION] = {0.0}, x[MAX_DIMENSION] = {0.0};
+
+		for (int c = 0; c < n_all; c++)
+		{
+			int ijk[3] = {c % np, (c / np) % np, c / (np * np)};
+			for (int d = 0; d < D; d++)
+				xi[d] = -1.0 + 2.0 * ijk[d] / nsub;
+			f(e, xi, x);
+			id[c] = add_point(m, x, D);
+		}
+
+		const int p = info->Element_patch[e], mesh_n = info->Element_mesh[e];
+		auto I = [&](int i, int j, int k) { return id[(k * np + j) * np + i]; };
+		for (int k = 0; k < (D == 2 ? 1 : nsub); k++)
+			for (int j = 0; j < nsub; j++)
+				for (int i = 0; i < nsub; i++)
+				{
+					if (D == 2)
+						add_cell(m, {I(i, j, 0), I(i + 1, j, 0), I(i + 1, j + 1, 0), I(i, j + 1, 0)}, 9, e, p, mesh_n);
+					else
+						add_cell(m, {I(i, j, k), I(i + 1, j, k), I(i + 1, j + 1, k), I(i, j + 1, k),
+									 I(i, j, k + 1), I(i + 1, j, k + 1), I(i + 1, j + 1, k + 1), I(i, j + 1, k + 1)}, 12, e, p, mesh_n);
+				}
+	}
+
+	// 要素境界線（2D: 4 辺, 3D: 12 辺）を VTK_POLY_LINE で追加
+	void add_element_edges(vtk_mesh &m, int e, int nsub, const coord_func &f, information *info)
+	{
+		const int D = info->DIMENSION;
+		const int p = info->Element_patch[e], mesh_n = info->Element_mesh[e];
+		double xi[MAX_DIMENSION] = {0.0}, x[MAX_DIMENSION] = {0.0};
+
+		for (int dir = 0; dir < D; dir++)
+		{
+			int n_fix = (D == 2) ? 2 : 4;	// その方向に平行な辺の数
+			for (int c = 0; c < n_fix; c++)
+			{
+				vector<int> ids;
+				for (int s = 0; s <= nsub; s++)
+				{
+					int b = 0;
+					for (int d = 0; d < D; d++)
+					{
+						if (d == dir)
+							xi[d] = -1.0 + 2.0 * s / nsub;
+						else
+							xi[d] = ((c >> b++) & 1) ? 1.0 : -1.0;
+					}
+					f(e, xi, x);
+					ids.push_back(add_point(m, x, D));
+				}
+				add_cell(m, ids, 4, e, p, mesh_n);
+			}
+		}
+	}
+
+	// 制御点（VTK_VERTEX）を追加
+	//   coord: (D + 1) 成分（最後は重み）の制御点座標, patch_cp: パッチ内番号 → 全体番号
+	void add_control_points(vtk_mesh &m, const double *coord, const int *patch_cp, int n_cp, int p, int mesh_n, int D)
+	{
+		for (int c = 0; c < n_cp; c++)
+		{
+			int id = add_point(m, &coord[patch_cp[c] * (D + 1)], D);
+			add_cell(m, {id}, 1, -1, p, mesh_n);
+		}
+	}
+
+	// legacy VTK は BINARY のときビッグエンディアン
+	template <typename T>
+	void write_be(FILE *fp, const vector<T> &v)
+	{
+		vector<T> buf(v);
+		if constexpr (std::endian::native == std::endian::little)
+			for (auto &x : buf)
+			{
+				unsigned char *c = reinterpret_cast<unsigned char *>(&x);
+				std::reverse(c, c + sizeof(T));
+			}
+		fwrite(buf.data(), sizeof(T), buf.size(), fp);
+		fprintf(fp, "\n");
+	}
+
+	void write_vtk(const string &filename, const vtk_mesh &m, const string &title, rgb color)
+	{
+		FILE *fp = fopen(filename.c_str(), "wb");
+		if (fp == NULL)
+		{
+			fprintf(stderr, "Error: cannot open %s\n", filename.c_str());
+			exit(1);
+		}
+
+		const size_t n_pts = m.pts.size() / 3;
+		const size_t n_cells = m.types.size();
+
+		fprintf(fp, "# vtk DataFile Version 3.0\n%s\nBINARY\nDATASET UNSTRUCTURED_GRID\n", title.c_str());
+		fprintf(fp, "POINTS %zu double\n", n_pts);
+		write_be(fp, m.pts);
+
+		vector<int> cells;
+		cells.reserve(n_cells + m.conn.size());
+		int start = 0;
+		for (size_t c = 0; c < n_cells; c++)
+		{
+			cells.push_back(m.offs[c] - start);
+			cells.insert(cells.end(), m.conn.begin() + start, m.conn.begin() + m.offs[c]);
+			start = m.offs[c];
+		}
+		fprintf(fp, "CELLS %zu %zu\n", n_cells, cells.size());
+		write_be(fp, cells);
+
+		fprintf(fp, "CELL_TYPES %zu\n", n_cells);
+		write_be(fp, m.types);
+
+		fprintf(fp, "CELL_DATA %zu\n", n_cells);
+
+		// 単色（BINARY の COLOR_SCALARS は unsigned char 0-255）
+		// 最初に書いた属性が active scalars になるので、color を先頭にする
+		fprintf(fp, "COLOR_SCALARS color 3\n");
+		vector<unsigned char> col(3 * n_cells);
+		for (size_t c = 0; c < n_cells; c++)
+		{
+			col[3 * c + 0] = color.r;
+			col[3 * c + 1] = color.g;
+			col[3 * c + 2] = color.b;
+		}
+		fwrite(col.data(), 1, col.size(), fp);
+		fprintf(fp, "\n");
+
+		const pair<const char *, const vector<int> *> data[3] = {{"element", &m.ele}, {"patch", &m.patch}, {"mesh", &m.mesh}};
+		for (auto &d : data)
+		{
+			fprintf(fp, "SCALARS %s int 1\nLOOKUP_TABLE default\n", d.first);
+			write_be(fp, *d.second);
+		}
+
+		fclose(fp);
+		printf("  wrote %s (%zu points, %zu cells)\n", filename.c_str(), n_pts, n_cells);
+	}
+
+	// 要素範囲 [e_start, e_end) のゼロ要素以外について、形状と要素境界線を出力
+	//   分割数は nsub_max から始め、セル数が max_cells を超えないように要素数に応じて減らす
+	void write_elements(const string &base, int e_start, int e_end, int nsub_max, const coord_func &f, rgb face, rgb edge, information *info, const std::function<bool(int)> &use = nullptr)
+	{
+		constexpr long max_cells = 20000000;
+
+		// （Total_element_all_ID はメッシュごとに 0 番から上書きされるため、全体番号では使えない）
+		vector<bool> is_real(info->Total_Element_to_mesh[Total_mesh], false);
+		for (int i = 0; i < info->real_Total_Element_to_mesh[Total_mesh]; i++)
+			is_real[info->real_element[i]] = true;
+
+		vector<int> target;
+		for (int e = e_start; e < e_end; e++)
+			if (is_real[e] && (!use || use(e)))
+				target.push_back(e);
+
+		int nsub = nsub_max;
+		while (nsub > 1 && (long)target.size() * pow_int(nsub, info->DIMENSION) > max_cells)
+			nsub--;
+
+		vtk_mesh cells, edges;
+		for (int e : target)
+		{
+			add_element_cells(cells, e, nsub, f, info);
+			add_element_edges(edges, e, nsub, f, info);
+		}
+		write_vtk(base + ".vtk", cells, base, face);
+		write_vtk(base + "_edge.vtk", edges, base + " element edges", edge);
+	}
+}
+
+
+void output_for_paraview_geometry(information *info)
+{
+	printf("\nStart 'output_for_paraview_geometry'\n");
+
+	const int D = info->DIMENSION;
+	const int nsub = (D == 2) ? 8 : 4;		// 要素あたりの分割数（1 方向）
+	const bool ssiga = is_SSIGA(info);
+	const int e_glo_end = info->Total_Element_to_mesh[1];
+	const int e_all_end = info->Total_Element_to_mesh[Total_mesh];
+
+	// 物理座標 IGA / SIGA の全要素、SS-IGA のグローバル要素
+	coord_func phys = [&](int e, const double *xi, double *x)
+	{
+		double t[MAX_DIMENSION];
+		std::copy(xi, xi + D, t);
+		physical_coord(e, t, x, info);
+	};
+
+	// グローバルメッシュ（物理空間）
+	write_elements("geometry_physical_global", 0, e_glo_end, nsub, phys, GLO_FACE, GLO_EDGE, info);
+	{
+		vtk_mesh cp;
+		for (int p = 0; p < info->Total_Patch_to_mesh[1]; p++)
+			add_control_points(cp, info->Node_Coordinate, &info->Patch_Control_point[info->Total_Control_Point_to_patch[p]], info->No_Control_point_in_patch[p], p, 0, D);
+		write_vtk("geometry_physical_global_cp.vtk", cp, "global control points", GLO_EDGE);
+	}
+
+	if (Total_mesh < 2)
+	{
+		printf("Finish 'output_for_paraview_geometry'\n\n");
+		return;
+	}
+
+	if (!ssiga)
+	{
+		// ローカルメッシュ（物理空間）
+		write_elements("geometry_physical_local", e_glo_end, e_all_end, nsub, phys, LOC_FACE, LOC_EDGE, info);
+		vtk_mesh cp;
+		for (int p = info->Total_Patch_to_mesh[1]; p < info->Total_Patch_to_mesh[Total_mesh]; p++)
+		{
+			int mesh_n = 1;
+			while (p >= info->Total_Patch_to_mesh[mesh_n + 1]) mesh_n++;
+			add_control_points(cp, info->Node_Coordinate, &info->Patch_Control_point[info->Total_Control_Point_to_patch[p]], info->No_Control_point_in_patch[p], p, mesh_n, D);
+		}
+		write_vtk("geometry_physical_local_cp.vtk", cp, "local control points", LOC_EDGE);
+	}
+	else
+	{
+		// ローカルメッシュ（物理空間）
+		coord_func phys_loc = [&](int e, const double *xi, double *x)
+		{
+			physical_coord_for_SSIGA(e, xi, x, nullptr, info);
+		};
+		write_elements("geometry_physical_local", e_glo_end, e_all_end, nsub, phys_loc, LOC_FACE, LOC_EDGE, info);
+
+		// グローバルパッチのパラメータ空間 
+		// グローバル
+		coord_func para_glo = [&](int e, const double *xi, double *x)
+		{
+			trans_ele_patch_coord(x, xi, info->Element_patch[e], e, info);
+		};
+		write_elements("geometry_parametric_global_para", 0, e_glo_end, nsub, para_glo, GLO_FACE, GLO_EDGE, info,
+					   [&](int e) { return info->Element_patch[e] == info->Global_local_patch; });
+
+		// ローカル
+		coord_func para_loc = [&](int e, const double *xi, double *x)
+		{
+			int patch = info->Element_patch[e];
+			int geo_patch = patch - info->Total_Patch_on_mesh[0];
+			double xi_patch[MAX_DIMENSION], geo_tilde[MAX_DIMENSION];
+			trans_ele_patch_coord(xi_patch, xi, patch, e, info);
+			int geo_e = geo_ele_check(geo_patch, xi_patch, info);
+			geo_tilde_coord(geo_tilde, xi_patch, geo_patch, geo_e, info);
+			geo_parameter_coord(geo_e, geo_tilde, x, info);
+		};
+		write_elements("geometry_parametric_local_para", e_glo_end, e_all_end, nsub, para_loc, LOC_FACE, LOC_EDGE, info);
+
+		// ローカル形状（Geo）の制御点・制御ネット（グローバルパッチのパラメータ空間上）
+		vtk_mesh cp;
+		for (int p = 0; p < info->Geo_Total_patch_on_mesh; p++)
+			add_control_points(cp, info->Geo_Node_Coordinate, &info->Geo_Patch_Control_point[info->Geo_Total_Control_Point_to_patch[p]], info->Geo_No_Control_point_in_patch[p], p + info->Total_Patch_on_mesh[0], 1, D);
+		write_vtk("geometry_parametric_local_cp_para.vtk", cp, "local geometry control points in global parameter space", LOC_EDGE);
+
+	}
+
+	printf("Finish 'output_for_paraview_geometry'\n\n");
+}
 
 #if 0
 void output_quantity_timestep(information *info, int step)

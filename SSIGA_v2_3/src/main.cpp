@@ -64,6 +64,13 @@ int main(int argc, char **argv)
 	Make_INC(&info);
 	printf("\nFinish Make INC\n\n");
 
+	// 形状のみ出力モード
+	if (info.c.GEOMETRY_ONLY == 0)
+	{
+		output_for_paraview_geometry(&info);
+		return 0;
+	}
+
 	// set D_MATRIX_SIZE
 	Global_var(glo_var_count++, &info);
 

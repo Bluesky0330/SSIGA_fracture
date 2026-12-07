@@ -676,7 +676,7 @@ void geo_parameter_coord(const int e, double *para, double *out_coord, informati
 }
 
 
-// ローカル形状表現の写像される、グローバルパラメータ座標 (xi~ -> xi^ -> xi -> x)
+// ローカル形状表現の写像される、物理空間座標 (xi~ -> xi^ -> xi -> x)
 void physical_coord_for_SSIGA(const int e, const double *xi_tilde, double *out_coord, double *out_glo_para, information *info)
 {
 	int patch     = info->Element_patch[e];					// ローカルの形状と変位表現につかうパッチは共通
@@ -1294,7 +1294,6 @@ bool search3D_for_SSIGA(target_domain &td_base, target_domain &td, information *
 			const double fixed_value = para[fixed_axis];
 
 			// Newton-Raphson loop
-			bool singular_flag = true;
 			for (int k = 0; k < max_itr; k++)
 			{
 				double coord_base[MAX_DIMENSION] = {0.0};

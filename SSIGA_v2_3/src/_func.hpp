@@ -35,6 +35,8 @@ void geo_tilde_coord(double *xi_tilde, double *xi, int patch_num, int ele_num, i
 int geo_ele_check(int patch_n, double *para_coord, information *info);
 void trans_ele_patch_coord(double *xi_patch, const double *xi_elem, int patch_num, int ele_num, information *info);
 void geo_trans_ele_patch_coord(double *xi_patch, const double *xi_elem, int patch_num, int ele_num, information *info);
+int trans_local_para_to_local_geo_para(int ele_disp, double *para_disp, double *para_geo, information* info);
+int trans_local_para_to_global_para(int ele_loc, double *para_loc, double *para_glo, information* info);
 void sort(int total, int *element_n_point);
 // gauss points
 void Make_gauss_array(information *info);
@@ -126,6 +128,10 @@ double Make_B_component(int ele, double *para, bool isOverlay, int opp_ele, doub
 double Make_a_q(int ele, double *para, double *a_inv_T, information *info, int crack_dir, double delta, bool coef_flag);
 void Make_a(int ele, double *para, double *a, information *info);
 void Make_a_tilde_prime(int ele, double *para, double *a, information *info, int crack_dir, double delta);
+void Make_a_tilde_prime_for_SSIGA(int ele_disp, double *para_disp, double *a, information *info, int crack_dir, double delta);
+void Make_a_tilde_prime_dispatch(int e, bool islocal, double *para, double *a, information *info, int crack_dir, double delta);
+void calc_coord_from_tilde_para(int e, bool islocal, vector<double> &para, vector<double> &coord, information *info);
+void calc_front_tangent(int e, bool islocal, vector<double> &para, vector<double> &tangent, int crack_dir, information *info);
 double Make_updated_jacobian(int ele, double *para, bool isOverlay, int opp_ele, double *opp_para, information *info);
 double Make_B_L_NL(int ele, double *para, bool isOverlay, int opp_ele, double *opp_para, double *out_BL, double *out_BNL, information *info);
 double Make_B_Linear(int ele, double *para, bool isOverlay, int opp_ele, double *opp_para, double *out_BL, information *info);
@@ -210,7 +216,10 @@ void normal_vector(J_info &J, double *para, int e, J_point_info &nl, vector<vect
 bool calc_normalized_cross(double *cross, double *a, double *b);
 void vector_normalize(double *vec, int dim);
 void calc_q_gradient(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info);
+void calc_q_gradient_r(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info, int r_n);
 void calc_q_gradient_square_patch(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info);
+void calc_q_gradient_square_patch_r(int e, double *tilde_coord, int line, int face, J_info &J_list, vector<double> &q_grad, int face_for_vertex, vector<double> &q_grad_vertex, information *info, int r_n);
+int r_domain_index(J_info &J, int e, information *info);
 void make_virtual_crack_extension_area(J_point_info &jp, J_info &J, size_t line, int e_on_curve, information *info);
 void make_virtual_crack_extension_area_by_exact_derivertive(J_point_info &jp, J_info &J, size_t line, int e_on_curve, const int sub_gp_n_1d, information *info);
 void make_vertex_coord(vector<int> &vertex_connectivity, vector<J_sampling_point_info> &J_sampling_points, J_info &J, int e_on_curve, int offset, information *info);
@@ -293,14 +302,15 @@ bool is_value_finite_robust(double value);
 void Make_Displacement(information *info);
 void Substitute_Displacement(information *info, char **argv);
 void Output_Displacement(information *info);
-void calc_at_GP(information *info);
-void calc_at_ele_vertex(information *info);
+void calc_at_GP(information *info, int step, double time);
+void calc_at_ele_vertex(information *info, int step, double time);
 // output SVG K matrix
 void K_output_svg(information *info);
 // output octree subcell
 void Output_Octree_subcell(information *info);
 // paraview
 void output_for_paraview_timestep(information *info, double factor);
+void output_for_paraview_geometry(information *info);
 #if 0
 void output_quantity_timestep(information *info, int step);
 #endif
