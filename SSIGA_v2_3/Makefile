@@ -2,9 +2,17 @@ PROGRAM_NAME	= SIGA
 
 # INPUT_NAME := pwhv3_IGA
 # INPUT_NAME := pwh_loc_64x64
-INPUT_NAME := SCCHP_one_eighth_0.4_coarse
+# INPUT_NAME := SCCHP_one_eighth_0.4_coarse
 # INPUT_NAME := SCCHP_one_eighth_0.4_fine
 # INPUT_NAME := SCCHP_one_eighth_0.4_coarse_inverse
+# INPUT_NAME := SCCHP_IGA
+# INPUT_NAME := APCOM
+# INPUT_NAME := APCOM_coarse
+# INPUT_NAME := FPWH_linear_SIGA
+INPUT_NAME := FPWH_nonlinear_SIGA
+# INPUT_NAME := FPWH_linear_IGA
+# INPUT_NAME := FPWH_nonlinear_IGA
+# INPUT_NAME := paper_hole
 
 # 出力ディレクトリをインプット名から自動生成
 OUTPUT_DIR := output_$(INPUT_NAME)
@@ -39,9 +47,33 @@ compile:
 compile_optimized:
 	cd ./src_fast && ./build.sh
 
+linear_IGA: compile rm mkdir_output
+	cd ./analysis/material && ./cp.sh ./option_IGA_e.ini
+	cd ./analysis/$(OUTPUT_DIR) && . ../setenv.sh && $(COMMANDS1) ../../src/$(PROGRAM_NAME).x ../input/$(INPUT_NAME)/input.txt ./option_IGA_e.ini $(COMMANDS2)
+
+nonlinear_IGA: compile rm mkdir_output
+	cd ./analysis/material && ./cp.sh ./option_IGA_ep.ini
+	cd ./analysis/$(OUTPUT_DIR) && . ../setenv.sh && $(COMMANDS1) ../../src/$(PROGRAM_NAME).x ../input/$(INPUT_NAME)/input.txt ./option_IGA_ep.ini $(COMMANDS2)
+
 linear_SIGA: compile rm mkdir_output
 	cd ./analysis/material && ./cp.sh ./option_SIGA_e.ini
 	cd ./analysis/$(OUTPUT_DIR) && . ../setenv.sh && $(COMMANDS1) ../../src/$(PROGRAM_NAME).x ../input/$(INPUT_NAME)/input_glo.txt ../input/$(INPUT_NAME)/input_loc.txt ./option_SIGA_e.ini $(COMMANDS2)
+
+linear_SIGA: compile_optimized rm mkdir_output
+	cd ./analysis/material && ./cp.sh ./option_SIGA_e.ini
+	cd ./analysis/$(OUTPUT_DIR) && . ../setenv.sh && $(COMMANDS1) ../../src_fast/$(PROGRAM_NAME).x ../input/$(INPUT_NAME)/input_glo.txt ../input/$(INPUT_NAME)/input_loc.txt ./option_SIGA_e.ini $(COMMANDS2)
+
+# nonlinear_SIGA: compile rm mkdir_output
+# 	cd ./analysis/material && ./cp.sh ./option_SIGA_ep.ini
+# 	cd ./analysis/$(OUTPUT_DIR) && . ../setenv.sh && $(COMMANDS1) ../../src/$(PROGRAM_NAME).x ../input/$(INPUT_NAME)/input_glo.txt ../input/$(INPUT_NAME)/input_loc.txt ./option_SIGA_ep.ini $(COMMANDS2)
+
+nonlinear_SIGA: compile_optimized rm mkdir_output
+	cd ./analysis/material && ./cp.sh ./option_SIGA_ep.ini
+	cd ./analysis/$(OUTPUT_DIR) && . ../setenv.sh && $(COMMANDS1) ../../src_fast/$(PROGRAM_NAME).x ../input/$(INPUT_NAME)/input_glo.txt ../input/$(INPUT_NAME)/input_loc.txt ./option_SIGA_ep.ini $(COMMANDS2)
+
+nonlinear_APCOM_SIGA: compile rm mkdir_output
+	cd ./analysis/material && ./cp.sh ./option_APCOM_SIGA_ep.ini
+	cd ./analysis/$(OUTPUT_DIR) && . ../setenv.sh && $(COMMANDS1) ../../src/$(PROGRAM_NAME).x ../input/$(INPUT_NAME)/input_glo.txt ../input/$(INPUT_NAME)/input_loc.txt ./option_APCOM_SIGA_ep.ini $(COMMANDS2)
 
 APCOM_SIGA_fine1_0.8_ep_linear_10gp: compile_optimized rm mkdir_output
 	cd ./analysis/material && ./cp.sh ./option_APCOM_SIGA_ep.ini

@@ -3214,6 +3214,48 @@ void Gauss_point(information *info, int temp_GP_1D, double *w_ptr, double *point
 }
 
 
+// The local Gauss point determines its global element directly in SS-IGA.
+// Include every such pair in the sparsity pattern and in both assembly loops.
+// Geometric overlap is still needed to choose extended rules or octree cells.
+void prepare_overlay_quadrature(information *info)
+{
+	const bool local_rule = is_SSIGA(info) && info->c.ANALYSIS_MODE_0 == 1 &&
+		info->c.ANALYSIS_MODE_1 == 0 && info->c.BASE_PATCH_SIGA == 0;
+	if (!local_rule || info->c.MODE_EX == 0 || info->c.MAX_OCTREE_N > 0)
+		searchOverlappingEle(info);
+	Make_Gauss_points(false, info);
+	if (!local_rule) return;
+
+	gp_switch(true, info);
+	const int first_local = info->Total_Element_to_mesh[1];
+	for (int e = first_local; e < info->Total_Element_to_mesh[Total_mesh]; ++e)
+	{
+		auto &gp = info->gp[e];
+		auto &neighbors = info->eoi[e];
+		for (int g = 0; g < gp.n(); ++g)
+		{
+			const int other = gp.opp_ele()[g];
+			if (!gp.isOverlay()[g] || other < 0 || other >= first_local)
+			{
+				fprintf(stderr, "SS-IGA: invalid global element for local element %d, GP %d\n", e, g);
+				exit(1);
+			}
+			neighbors.push_back(other);
+		}
+		std::sort(neighbors.begin(), neighbors.end());
+		neighbors.erase(std::unique(neighbors.begin(), neighbors.end()), neighbors.end());
+		for (int other : neighbors)
+			info->eoi[other].push_back(e);
+	}
+	for (int e = 0; e < first_local; ++e)
+	{
+		auto &neighbors = info->eoi[e];
+		std::sort(neighbors.begin(), neighbors.end());
+		neighbors.erase(std::unique(neighbors.begin(), neighbors.end()), neighbors.end());
+	}
+}
+
+
 void Make_Gauss_points(bool isSinglePatch, information *info)
 {
 	int n[2] = {0};

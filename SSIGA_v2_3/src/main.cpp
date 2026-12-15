@@ -68,7 +68,12 @@ int main(int argc, char **argv)
 	if (info.c.GEOMETRY_ONLY == 0)
 	{
 		output_for_paraview_geometry(&info);
-		return 0;
+		if (Total_mesh >= 2 && info.c.BLENDING == 1)
+		{
+		    read_auxiliary_mesh(&info, argv[argc - 1], argv[1]);
+		    output_for_paraview_geometry_aux(&info);
+		}
+		exit(0);
 	}
 
 	// set D_MATRIX_SIZE
@@ -83,8 +88,7 @@ int main(int argc, char **argv)
 	}
 	else if (Total_mesh >= 2) // S-IGA
 	{
-		searchOverlappingEle(&info);
-		Make_Gauss_points(false, &info);
+		prepare_overlay_quadrature(&info);
 	}
 	printf("\nFinish Preprocessing\n\n");
 
@@ -135,5 +139,6 @@ int main(int argc, char **argv)
 	time = (double)(chrono::duration_cast<chrono::milliseconds>(end[0] - start[0]).count()) / 1000.0;
 	printf("\nAll analysis time: %.3f[s]\n\n", time);
 
-	return 0;
+	exit(0);
+	// return 0;
 }

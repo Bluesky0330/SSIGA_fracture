@@ -690,6 +690,11 @@ void physical_coord_for_SSIGA(const int e, const double *xi_tilde, double *out_c
 	geo_parameter_coord(geo_e, geo_tilde, glo_para, info);
 
 	int e_glo = ele_check(info->Global_local_patch, glo_para, info);
+	if (e_glo == ERROR)
+	{
+		fprintf(stderr, "SS-IGA: local element %d maps outside global patch %d\n", e, info->Global_local_patch);
+		exit(1);
+	}
 	tilde_coord(glo_tilde, glo_para, info->Global_local_patch, e_glo, info);
 	physical_coord(e_glo, glo_tilde, out_coord, info);
 
@@ -1266,7 +1271,8 @@ bool search3D(target_domain &td_base, target_domain &td, information *info)
 
 bool search3D_for_SSIGA(target_domain &td_base, target_domain &td, information *info)
 {
-	constexpr int max_itr = 5;
+	// constexpr int max_itr = 5;
+	constexpr int max_itr = 60;
 	constexpr int edge_n = 12;
 	constexpr int face_n = 6;
 

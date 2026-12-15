@@ -15,7 +15,7 @@ void Make_Displacement(information *info)
 	int i, j;
 
 	for (i = 0; i < info->Total_Constraint_to_mesh[Total_mesh]; i++)
-		info->Displacement[info->Constraint_Node_Dir[i * 2 + 0] * info->DIMENSION + info->Constraint_Node_Dir[i * 2 + 1]] = info->Value_of_Constraint[i];
+		info->disp[info->Constraint_Node_Dir[i * 2 + 0] * info->DIMENSION + info->Constraint_Node_Dir[i * 2 + 1]] = info->Value_of_Constraint[i];
 
 	for (i = 0; i < info->Total_Control_Point_to_mesh[Total_mesh]; i++)
 	{
@@ -23,7 +23,7 @@ void Make_Displacement(information *info)
 		{
 			int index = info->Index_Dof[i * info->DIMENSION + j];
 			if (index >= 0)
-				info->Displacement[i * info->DIMENSION + j] = info->sol_vec[index];
+				info->disp[i * info->DIMENSION + j] = info->sol_vec[index];
 		}
 	}
 }
@@ -54,7 +54,7 @@ void Substitute_Displacement(information *info, char **argv)
 	for (int i = 0; i < info->Total_Control_Point_to_mesh[Total_mesh] * info->DIMENSION; i++)
 	{
 		fscanf(disp_fp, "%lf", &temp_d);
-		info->Displacement[i] = temp_d;
+		info->disp[i] = temp_d;
 	}
 }
 
@@ -69,9 +69,9 @@ void Output_Displacement(information *info)
 		for (int j = 0; j < info->DIMENSION; j++)
 		{
 			if (j == 0)
-				fprintf(disp_fp, "% .20e", info->Displacement[i * info->DIMENSION + j]);
+				fprintf(disp_fp, "% .20e", info->disp[i * info->DIMENSION + j]);
 			else
-				fprintf(disp_fp, " % .20e", info->Displacement[i * info->DIMENSION + j]);
+				fprintf(disp_fp, " % .20e", info->disp[i * info->DIMENSION + j]);
 		}
 		fprintf(disp_fp, "\n");
 	}
@@ -2444,9 +2444,9 @@ void output_for_paraview_timestep(information *info, double factor)
 	}
 
 	// ガウス点・要素頂点での値（ステップごと）
-	if (info->c.CALC_ON_GP)
+	if (info->c.CALC_ON_GP == 0)
 		calc_at_GP(info, step, time);
-	if (info->c.CALC_ON_ELE_VERTEX)
+	if (info->c.CALC_ON_ELE_VERTEX == 0)
 		calc_at_ele_vertex(info, step, time);
 
 	step++;
@@ -2470,6 +2470,7 @@ namespace
 	struct rgb { unsigned char r, g, b; };
 	constexpr rgb GLO_FACE = {255, 255, 255}, GLO_EDGE = {0, 0, 0};
 	constexpr rgb LOC_FACE = {0, 255, 255},   LOC_EDGE = {0, 0, 255};
+	constexpr rgb AUX_FACE = {0, 255, 0},     AUX_EDGE = {0, 128, 0};
 
 	// 要素 e の要素パラメータ座標 xi ([-1, 1]^D) → 出力座標 x (D 成分)
 	using coord_func = std::function<void(int e, const double *xi, double *x)>;
@@ -2492,40 +2493,93 @@ namespace
 		m.mesh.push_back(mesh_n);
 	}
 
-	// 要素を nsub^D 個の線形セル（2D: VTK_QUAD, 3D: VTK_HEXAHEDRON）に分割して追加
-	void add_element_cells(vtk_mesh &m, int e, int nsub, const coord_func &f, information *info)
+	// Lagrange セルの点番号（VTK の vtkHigherOrderQuadrilateral / Hexahedron::PointIndexFromIJK と同じ並び）
+	constexpr bool LAGRANGE_HEX_VTK9_EDGE_ORDER = true;
+
+	int lagrange_index(const int *ijk, int n, int D)
+	{
+		const int i = ijk[0], j = ijk[1], k = (D == 3) ? ijk[2] : 0;
+		const int m = n - 1;
+		const bool ib = (i == 0 || i == n), jb = (j == 0 || j == n);
+
+		if (D == 2)
+		{
+			if (ib && jb)	return i ? (j ? 2 : 1) : (j ? 3 : 0);
+			int off = 4;
+			if (!ib)		return (i - 1) + (j ? 2 * m : 0) + off;
+			if (!jb)		return (j - 1) + (i ? m : 3 * m) + off;
+			off += 4 * m;
+			return off + (i - 1) + m * (j - 1);
+		}
+
+		const bool kb = (k == 0 || k == n);
+		const int nb = (int)ib + (int)jb + (int)kb;
+		if (nb == 3)
+			return (i ? (j ? 2 : 1) : (j ? 3 : 0)) + (k ? 4 : 0);
+
+		int off = 8;
+		if (nb == 2)
+		{
+			if (!ib) return (i - 1) + (j ? 2 * m : 0) + (k ? 4 * m : 0) + off;
+			if (!jb) return (j - 1) + (i ? m : 3 * m) + (k ? 4 * m : 0) + off;
+			off += 8 * m;
+			const int edge = LAGRANGE_HEX_VTK9_EDGE_ORDER ? (i ? (j ? 3 : 1) : (j ? 2 : 0)) : (i ? (j ? 2 : 1) : (j ? 3 : 0));
+			return (k - 1) + m * edge + off;
+		}
+
+		off += 12 * m;
+		if (nb == 1)
+		{
+			if (ib) return (j - 1) + m * (k - 1) + (i ? m * m : 0) + off;
+			off += 2 * m * m;
+			if (jb) return (i - 1) + m * (k - 1) + (j ? m * m : 0) + off;
+			off += 2 * m * m;
+			return (i - 1) + m * (j - 1) + (k ? m * m : 0) + off;
+		}
+
+		off += 6 * m * m;
+		return off + (i - 1) + m * ((j - 1) + m * (k - 1));
+	}
+
+	// 要素を 1 つの Lagrange セル（2D: VTK_LAGRANGE_QUADRILATERAL = 70, 3D: VTK_LAGRANGE_HEXAHEDRON = 72）として追加
+	//   次数 n で各方向 n + 1 点ずつ形状を標本化する。ParaView の Surface With Edges では要素境界だけが線で表示される
+	void add_element_cells(vtk_mesh &m, int e, int n, const coord_func &f, information *info)
 	{
 		const int D = info->DIMENSION;
-		const int np = nsub + 1;
+		const int np = n + 1;
 		const int n_all = (D == 2) ? np * np : np * np * np;
-		vector<int> id(n_all);
+		vector<int> ids(n_all);
 		double xi[MAX_DIMENSION] = {0.0}, x[MAX_DIMENSION] = {0.0};
 
 		for (int c = 0; c < n_all; c++)
 		{
 			int ijk[3] = {c % np, (c / np) % np, c / (np * np)};
 			for (int d = 0; d < D; d++)
-				xi[d] = -1.0 + 2.0 * ijk[d] / nsub;
+				xi[d] = -1.0 + 2.0 * ijk[d] / n;
 			f(e, xi, x);
-			id[c] = add_point(m, x, D);
+			ids[lagrange_index(ijk, n, D)] = add_point(m, x, D);
 		}
 
-		const int p = info->Element_patch[e], mesh_n = info->Element_mesh[e];
-		auto I = [&](int i, int j, int k) { return id[(k * np + j) * np + i]; };
-		for (int k = 0; k < (D == 2 ? 1 : nsub); k++)
-			for (int j = 0; j < nsub; j++)
-				for (int i = 0; i < nsub; i++)
-				{
-					if (D == 2)
-						add_cell(m, {I(i, j, 0), I(i + 1, j, 0), I(i + 1, j + 1, 0), I(i, j + 1, 0)}, 9, e, p, mesh_n);
-					else
-						add_cell(m, {I(i, j, k), I(i + 1, j, k), I(i + 1, j + 1, k), I(i, j + 1, k),
-									 I(i, j, k + 1), I(i + 1, j, k + 1), I(i + 1, j + 1, k + 1), I(i, j + 1, k + 1)}, 12, e, p, mesh_n);
-				}
+		add_cell(m, ids, (D == 2) ? 70 : 72, e, info->Element_patch[e], info->Element_mesh[e]);
 	}
 
-	// 要素境界線（2D: 4 辺, 3D: 12 辺）を VTK_POLY_LINE で追加
-	void add_element_edges(vtk_mesh &m, int e, int nsub, const coord_func &f, information *info)
+	// 要素 e の方向 d の面 side (0: xi = -1, 1: xi = +1) がパッチの境界上にあるか
+	bool on_patch_boundary(int e, int d, int side, information *info)
+	{
+		const int D = info->DIMENSION;
+		const int p = info->Element_patch[e];
+		const int off = info->Total_Knot_to_patch_dim[p * D + d];
+		const double *knot = &info->Position_Knots[off];
+		const int span = info->Order[p * D + d] + info->ENC[e * D + d];
+		if (side == 0)
+			return fabs(knot[span] - knot[0]) < MERGE_ERROR;
+		const int last = info->No_Control_point[p * D + d] + info->Order[p * D + d];
+		return fabs(knot[span + 1] - knot[last]) < MERGE_ERROR;
+	}
+
+	// パッチ境界線（要素の辺のうちパッチの境界上にあるもの）を VTK_POLY_LINE で追加
+	//   2D: パッチの 4 辺, 3D: パッチの 12 辺
+	void add_patch_boundary_edges(vtk_mesh &m, int e, int nsub, const coord_func &f, information *info)
 	{
 		const int D = info->DIMENSION;
 		const int p = info->Element_patch[e], mesh_n = info->Element_mesh[e];
@@ -2536,10 +2590,19 @@ namespace
 			int n_fix = (D == 2) ? 2 : 4;	// その方向に平行な辺の数
 			for (int c = 0; c < n_fix; c++)
 			{
+				// 辺を固定している方向すべてでパッチ境界上にある辺だけ
+				bool on_bdy = true;
+				int b = 0;
+				for (int d = 0; d < D; d++)
+					if (d != dir)
+						on_bdy = on_bdy && on_patch_boundary(e, d, (c >> b++) & 1, info);
+				if (!on_bdy)
+					continue;
+
 				vector<int> ids;
 				for (int s = 0; s <= nsub; s++)
 				{
-					int b = 0;
+					b = 0;
 					for (int d = 0; d < D; d++)
 					{
 						if (d == dir)
@@ -2638,11 +2701,11 @@ namespace
 		printf("  wrote %s (%zu points, %zu cells)\n", filename.c_str(), n_pts, n_cells);
 	}
 
-	// 要素範囲 [e_start, e_end) のゼロ要素以外について、形状と要素境界線を出力
-	//   分割数は nsub_max から始め、セル数が max_cells を超えないように要素数に応じて減らす
+	// 要素範囲 [e_start, e_end) のゼロ要素以外について、形状（1 要素 1 セル）とパッチ境界線を出力
+	//   次数（標本点数）は nsub_max から始め、点数が max_points を超えないように要素数に応じて下げる
 	void write_elements(const string &base, int e_start, int e_end, int nsub_max, const coord_func &f, rgb face, rgb edge, information *info, const std::function<bool(int)> &use = nullptr)
 	{
-		constexpr long max_cells = 20000000;
+		constexpr long max_points = 50000000;
 
 		// （Total_element_all_ID はメッシュごとに 0 番から上書きされるため、全体番号では使えない）
 		vector<bool> is_real(info->Total_Element_to_mesh[Total_mesh], false);
@@ -2655,17 +2718,17 @@ namespace
 				target.push_back(e);
 
 		int nsub = nsub_max;
-		while (nsub > 1 && (long)target.size() * pow_int(nsub, info->DIMENSION) > max_cells)
+		while (nsub > 1 && (long)target.size() * pow_int(nsub + 1, info->DIMENSION) > max_points)
 			nsub--;
 
 		vtk_mesh cells, edges;
 		for (int e : target)
 		{
 			add_element_cells(cells, e, nsub, f, info);
-			add_element_edges(edges, e, nsub, f, info);
+			add_patch_boundary_edges(edges, e, nsub, f, info);
 		}
 		write_vtk(base + ".vtk", cells, base, face);
-		write_vtk(base + "_edge.vtk", edges, base + " element edges", edge);
+		write_vtk(base + "_edge.vtk", edges, base + " patch boundary", edge);
 	}
 }
 
@@ -2757,6 +2820,64 @@ void output_for_paraview_geometry(information *info)
 
 	printf("Finish 'output_for_paraview_geometry'\n\n");
 }
+
+
+// 補助領域（ブレンディング用）の形状出力
+void output_for_paraview_geometry_aux(information *info)
+{
+	information *aux = info->aux.get();
+	if (aux == nullptr)
+		return;
+
+	printf("\nStart 'output_for_paraview_geometry_aux'\n");
+
+	const int D = aux->DIMENSION;
+	const int nsub = (D == 2) ? 8 : 4;
+	const int e_start = aux->Total_Element_to_mesh[1];
+	const int e_end = aux->Total_Element_to_mesh[Total_mesh];
+
+	if (!is_SSIGA(aux))
+	{
+		coord_func phys = [&](int e, const double *xi, double *x)
+		{
+			double t[MAX_DIMENSION];
+			std::copy(xi, xi + D, t);
+			physical_coord(e, t, x, aux);
+		};
+		write_elements("geometry_physical_aux", e_start, e_end, nsub, phys, AUX_FACE, AUX_EDGE, aux);
+
+		vtk_mesh cp;
+		for (int p = aux->Total_Patch_to_mesh[1]; p < aux->Total_Patch_to_mesh[Total_mesh]; p++)
+			add_control_points(cp, aux->Node_Coordinate, &aux->Patch_Control_point[aux->Total_Control_Point_to_patch[p]], aux->No_Control_point_in_patch[p], p, 1, D);
+		write_vtk("geometry_physical_aux_cp.vtk", cp, "auxiliary control points", AUX_EDGE);
+	}
+	else
+	{
+		// 物理空間
+		coord_func phys = [&](int e, const double *xi, double *x)
+		{
+			physical_coord_for_SSIGA(e, xi, x, nullptr, aux);
+		};
+		write_elements("geometry_physical_aux", e_start, e_end, nsub, phys, AUX_FACE, AUX_EDGE, aux);
+
+		// グローバルパッチのパラメータ空間
+		coord_func para = [&](int e, const double *xi, double *x)
+		{
+			double phys_x[MAX_DIMENSION];
+			physical_coord_for_SSIGA(e, xi, phys_x, x, aux);
+		};
+		write_elements("geometry_parametric_aux_para", e_start, e_end, nsub, para, AUX_FACE, AUX_EDGE, aux);
+
+		// 補助領域の形状表現（Geo）の制御点
+		vtk_mesh cp;
+		for (int p = 0; p < aux->Geo_Total_patch_on_mesh; p++)
+			add_control_points(cp, aux->Geo_Node_Coordinate, &aux->Geo_Patch_Control_point[aux->Geo_Total_Control_Point_to_patch[p]], aux->Geo_No_Control_point_in_patch[p], p + aux->Total_Patch_on_mesh[0], 1, D);
+		write_vtk("geometry_parametric_aux_cp_para.vtk", cp, "auxiliary geometry control points in global parameter space", AUX_EDGE);
+	}
+
+	printf("Finish 'output_for_paraview_geometry_aux'\n\n");
+}
+
 
 #if 0
 void output_quantity_timestep(information *info, int step)
@@ -5102,7 +5223,7 @@ void Make_info_for_viewer_for_SSIGA(information *info)
 			for (int j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[element]]; j++)
 				for (int k = 0; k < info->DIMENSION; k++)
 				{
-					double d = info->Displacement[info->Controlpoint_of_Element[element * MAX_NO_CP_ON_ELEMENT + j] * info->DIMENSION + k];
+					double d = info->disp[info->Controlpoint_of_Element[element * MAX_NO_CP_ON_ELEMENT + j] * info->DIMENSION + k];
 					info->disp_at_connectivity[i * info->DIMENSION + k] += R_disp[j] * d;
 					u[j * info->DIMENSION + k] = d;
 				}
@@ -5140,15 +5261,13 @@ void Make_info_for_viewer_for_SSIGA(information *info)
 			{
 				vector<double> R_loc(MAX_NO_CP_ON_ELEMENT);
 				vector<double> bl_loc(D_MATRIX_SIZE * MAX_KIEL_SIZE);
-				vector<double> u_loc(MAX_KIEL_SIZE * info->DIMENSION, 0.0);
 				Bspline_shape_and_dshape(R_loc.data(), temp_point_loc, element_loc, info);
 				Make_B_Linear_small_strain(element_loc, temp_point_loc, bl_loc.data(), info);
 				for (int j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[element_loc]]; j++)
 					for (int k = 0; k < info->DIMENSION; k++)
 					{
-						double d_loc = info->Displacement[info->Controlpoint_of_Element[element_loc * MAX_NO_CP_ON_ELEMENT + j] * info->DIMENSION + k];
+						double d_loc = info->disp[info->Controlpoint_of_Element[element_loc * MAX_NO_CP_ON_ELEMENT + j] * info->DIMENSION + k];
 						info->disp_at_connectivity[i * info->DIMENSION + k] += R_loc[j] * d_loc;
-						u_loc[j * info->DIMENSION + k] = d_loc;
 					}
 			}
 		}
@@ -5162,15 +5281,13 @@ void Make_info_for_viewer_for_SSIGA(information *info)
 			// overlay displacement
 			vector<double> R_glo(MAX_NO_CP_ON_ELEMENT);
 			vector<double> bl_glo(D_MATRIX_SIZE * MAX_KIEL_SIZE);
-			vector<double> u_glo(MAX_KIEL_SIZE * info->DIMENSION, 0.0);
 			shape_and_dshape(R_glo.data(), temp_point_glo, element_glo, info);
 			Make_B_Linear_small_strain(element_glo, temp_point_glo, bl_glo.data(), info);
 			for (int j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[element_glo]]; j++)
 				for (int k = 0; k < info->DIMENSION; k++)
 				{
-					double d_glo = info->Displacement[info->Controlpoint_of_Element[element_glo * MAX_NO_CP_ON_ELEMENT + j] * info->DIMENSION + k];
+					double d_glo = info->disp[info->Controlpoint_of_Element[element_glo * MAX_NO_CP_ON_ELEMENT + j] * info->DIMENSION + k];
 					info->disp_at_connectivity[i * info->DIMENSION + k] += R_glo[j] * d_glo;
-					u_glo[j * info->DIMENSION + k] = d_glo;
 				}
 		}
 

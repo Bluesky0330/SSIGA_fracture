@@ -42,6 +42,7 @@ void sort(int total, int *element_n_point);
 void Make_gauss_array(information *info);
 void Gauss_point(information *info, int temp_GP_1D, double *w_ptr, double *point_ptr, double *w_1D_ptr, double *point_1D_ptr);
 void Make_Gauss_points(bool isSinglePatch, information *info);
+void prepare_overlay_quadrature(information *info);
 void gp_switch(bool flag, information *info);
 // K matrix
 void Make_D_Matrix(information *info);
@@ -169,6 +170,7 @@ void convertSymmetric4thOrderTensorToMatrix(double *matrix, double *tensor);
 
 // blending function
 void get_blending_data(information *info);
+void read_auxiliary_mesh(information *info, const char *option_file, const char *global_file);
 void get_auxiliary(information *info, char *option_file, char *global_file);
 void setBlendingArea(information *info);
 double blendingFunction(const int e, const int p, double *para, information *info);
@@ -311,6 +313,7 @@ void Output_Octree_subcell(information *info);
 // paraview
 void output_for_paraview_timestep(information *info, double factor);
 void output_for_paraview_geometry(information *info);
+void output_for_paraview_geometry_aux(information *info);
 #if 0
 void output_quantity_timestep(information *info, int step);
 #endif

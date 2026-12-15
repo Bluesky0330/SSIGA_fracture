@@ -36,7 +36,7 @@ PROGRAM_NAME = SSIGA
 # INPUT_NAME := SCCHP_v19_coarse
 # INPUT_NAME := SCCHP_v19_fine
 # INPUT_NAME := SCCHP_one_eighth
-INPUT_NAME := SCCHP_one_eighth_0.4_coarse
+# INPUT_NAME := SCCHP_one_eighth_0.4_coarse
 # INPUT_NAME := SCCHP_one_eighth_1.0_coarse
 # INPUT_NAME := SCCHP_one_eighth_2.0_coarse
 # INPUT_NAME := SCCHP_one_eighth_0.4_fine
@@ -70,6 +70,7 @@ INPUT_NAME := SCCHP_one_eighth_0.4_coarse
 # INPUT_NAME := PBTC_v1_order_diff
 # INPUT_NAME := EPBTC_IGA
 # INPUT_NAME := beam
+INPUT_NAME := FPWH_linear_IGA
 
 # 出力ディレクトリをインプット名から自動生成
 OUTPUT_DIR := output_$(INPUT_NAME)

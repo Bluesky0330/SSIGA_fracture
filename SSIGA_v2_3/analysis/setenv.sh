@@ -11,7 +11,7 @@ else
 fi
 
 # export OMP_NUM_THREADS=$(nproc)
-export OMP_NUM_THREADS=10
+export OMP_NUM_THREADS=40
 export OMP_PROC_BIND=close
 export OMP_PLACES=cores
 

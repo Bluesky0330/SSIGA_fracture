@@ -2,6 +2,7 @@
 #include "_header.hpp"
 #include "_sub.hpp"
 #include "_MI3D.hpp"
+#include <random>
 
 using namespace std;
 
@@ -109,6 +110,7 @@ void NL_loop(information *info, char *option_file, char *global_file)
 		get_blending_data(info);
 		get_auxiliary(info, option_file, global_file);
 		setBlendingArea(info);
+		if (info->c.GEOMETRY_ONLY == 0) output_for_paraview_geometry_aux(info);	
 	}
 
 	// allocation
@@ -766,6 +768,7 @@ void solve_tree(std::shared_ptr<LoadStepNode> node, information *info, double mi
 		if (node_size < min_size)
 		{
 			std::cerr << "ERROR: step too small\n";
+			if (is_SSIGA(info)) exit(EXIT_FAILURE);
 			return;
 		}
 
@@ -806,6 +809,13 @@ void solve_tree(std::shared_ptr<LoadStepNode> node, information *info, double mi
 	}
 	else
 	{
+		// Never commit a failed SS-IGA trial or advance past a missing interval.
+		if (is_SSIGA(info) && (info->c.CUTBACK == 0 || node->size() < min_size))
+		{
+			fprintf(stderr, "SS-IGA: Newton failed on [%g, %g]. Check the overlap, constraints and linear dependence of the displacement bases.\n",
+				node->start, node->end);
+			exit(EXIT_FAILURE);
+		}
 		if (info->c.CUTBACK == 0)
 		{
 			cout << "INFO: CUTBACK is disabled (set to 0), Newton-Raphson did not converge. Proceeding without cutback." << endl;
@@ -1172,6 +1182,25 @@ bool Convergence(vector<bool> &ep_flag, vector<bool> &ep_flag_aux, bool &aux_fla
 }
 
 
+// In small-strain nonlinear SS-IGA all four blocks must use the same
+// stress history in the overlap, even without an auxiliary blending patch.
+static bool use_local_quadrature_in_overlap(const information *info)
+{
+	return Total_mesh > 1 && (info->c.BLENDING == 1 ||
+		(is_SSIGA(info) && info->c.ANALYSIS_MODE_0 == 1 && info->c.ANALYSIS_MODE_1 == 0));
+}
+
+static double integration_weight(int e, int g, information *info)
+{
+	auto &gp = info->gp[e];
+	if (info->c.BLENDING == 1)
+		return gp.isSkip()[g] ? 0.0 : gp.blending_function()[g];
+	if (e < info->Total_Element_to_mesh[1] && gp.isOverlay()[g])
+		return 0.0;
+	return 1.0;
+}
+
+
 void Calc_K(information *info)
 {
 	cout << "start calc K" << endl;
@@ -1208,7 +1237,7 @@ void Calc_K(information *info)
 		vector<double> K_linear_conditional(MAX_KIEL_SIZE * MAX_KIEL_SIZE);
 		vector<double> K_nonlinear_conditional(MAX_KIEL_SIZE * MAX_KIEL_SIZE);
 
-		if (Total_mesh == 1 || (Total_mesh > 1 && info->c.BLENDING == 0))
+		if (!use_local_quadrature_in_overlap(info))
 		{
 			// K_linear
 			Calc_K_linear_EL(i, K_linear.data(), info);
@@ -1227,7 +1256,7 @@ void Calc_K(information *info)
 					}
 			}
 		}
-		else if (Total_mesh > 1 && info->c.BLENDING == 1)
+		else
 		{
 			// [K_L]^GG + [K_NL]^GG by global, local and axiliary elements
 			if (i < info->Total_Element_to_mesh[1])
@@ -1578,7 +1607,8 @@ void Calc_K_linear_EL_conditional_for_glo(bool isLocal, int El_No_glo, int El_No
 
 	for (int i = 0; i < info->gp[target_El_No].n(); i++)
 	{
-		if (info->gp[target_El_No].isSkip()[i])
+		const double weight = integration_weight(target_El_No, i, info);
+		if (weight == 0.0)
 			continue;
 
 		double J = 0.0;
@@ -1611,7 +1641,7 @@ void Calc_K_linear_EL_conditional_for_glo(bool isLocal, int El_No_glo, int El_No
 			Modify_D_matrix(D.data(), &info->gp[target_El_No].current_stress()[i * D_MATRIX_SIZE], &info->gp[target_El_No].elastic_strain_trial()[i * D_MATRIX_SIZE], &info->gp[target_El_No].current_deformation_gradient()[i * info->DIMENSION * info->DIMENSION]);
 
 		// calc K_EL
-		double coef = info->gp[target_El_No].blending_function()[i] * info->gp[target_El_No].w()[i];
+		double coef = weight * info->gp[target_El_No].w()[i];
 		BDBJ_NL(KIEL_SIZE, B_linear.data(), D.data(), J, K1.data());
 		for (int j = 0; j < KIEL_SIZE; j++)
 			for (int k = 0; k < KIEL_SIZE; k++)
@@ -4420,10 +4450,11 @@ void Update_internal_force(vector<bool> &ep_flag, information *info)
 			else if (Total_mesh > 1)
 			{
 				// skip gauss point which bf is zero
-				if (info->c.BLENDING == 1 && info->gp[i].isSkip()[j])
+				const double weight = use_local_quadrature_in_overlap(info) ? integration_weight(i, j, info) : 1.0;
+				if (weight == 0.0)
 					continue;
 
-				double coef = (info->c.BLENDING == 1) ? J * info->gp[i].w()[j] * info->gp[i].blending_function()[j] : J * info->gp[i].w()[j];
+				double coef = J * info->gp[i].w()[j] * weight;
 
 				// Calculate integral of [B]^T * {sigma} * dV
 				if (isAuxPatch == false)
@@ -4993,6 +5024,25 @@ void Update_force_vector(information *info, double factor, const int itr)
 			info->rhs_vec[i] = info->external_force[i] - info->internal_force[i];
 	}
 
+	// Homogeneous constraints need no K_ND correction. In particular, an
+	// auxiliary patch has no displacement unknowns of its own.
+	if (itr == 0 && is_SSIGA(info))
+	{
+		const int count = info->Total_Constraint_to_mesh[isAuxPatch ? 1 : Total_mesh];
+		bool homogeneous = true;
+		for (int k = 0; k < count; ++k)
+			if (info->Value_of_Constraint[k] != 0.0)
+			{
+				homogeneous = false;
+				break;
+			}
+		if (homogeneous)
+		{
+			std::copy_n(info->rhs_vec, K_Whole_Size, info->rhs_vec_initial);
+			return;
+		}
+	}
+
 	// {f_N} -= [K_ND] * {u_D}
 	if (itr == 0)
 	{
@@ -5004,6 +5054,10 @@ void Update_force_vector(information *info, double factor, const int itr)
 			vector<double> K_nonlinear(MAX_KIEL_SIZE * MAX_KIEL_SIZE);
 			vector<double> K_linear_conditional(MAX_KIEL_SIZE * MAX_KIEL_SIZE);
 			vector<double> K_nonlinear_conditional(MAX_KIEL_SIZE * MAX_KIEL_SIZE);
+
+			// Only global DOFs belong to the shared Index_Dof on an auxiliary mesh.
+			if (isAuxPatch && i >= info->Total_Element_to_mesh[1])
+				continue;
 
 			int disp_const_counter = 0;
 			for (int j = 0; j < info->No_Control_point_ON_ELEMENT[info->Element_patch[i]]; j++)
@@ -5019,7 +5073,7 @@ void Update_force_vector(information *info, double factor, const int itr)
 
 			if (disp_const_counter > 0)
 			{
-				if (Total_mesh == 1 || (Total_mesh > 1 && info->c.BLENDING == 0))
+				if (!use_local_quadrature_in_overlap(info))
 				{
 					// K_linear
 					Calc_K_linear_EL(i, K_linear.data(), info);
@@ -5038,7 +5092,7 @@ void Update_force_vector(information *info, double factor, const int itr)
 							}
 					}
 				}
-				else if (Total_mesh > 1 && info->c.BLENDING == 1)
+				else
 				{
 					// [K_L]^GG + [K_NL]^GG by global, local and axiliary elements
 					if (i < info->Total_Element_to_mesh[1])
@@ -5123,9 +5177,6 @@ void Update_force_vector(information *info, double factor, const int itr)
 								}
 						}
 					}
-
-					else if (i >= info->Total_Element_to_mesh[1] && isAuxPatch == true)
-						continue;
 				}
 
 				for (int j = 0; j < info->DIMENSION; j++)
@@ -5300,7 +5351,7 @@ void Update_force_vector(information *info, double factor, const int itr)
 
 					if (glo_disp_const_counter > 0)
 					{
-						for (int j1 = 0; j1 < info->No_Control_point_ON_ELEMENT[info->Element_patch[info->eoi[i][j]]]; j1++)
+						for (int j1 = 0; j1 < info->No_Control_point_ON_ELEMENT[info->Element_patch[i]]; j1++)
 							for (int j2 = 0; j2 < info->DIMENSION; j2++)
 							{
 								int row = info->Index_Dof[info->Controlpoint_of_Element[i * MAX_NO_CP_ON_ELEMENT + j1] * info->DIMENSION + j2];
@@ -6001,7 +6052,8 @@ void get_blending_data(information *info)
 }
 
 
-void get_auxiliary(information *info, char *option_file, char *global_file)
+// 補助領域のメッシュ（形状）だけを読み込む（形状のみ出力モードからも使う）
+void read_auxiliary_mesh(information *info, const char *option_file, const char *global_file)
 {
 	info->aux = std::make_unique<information>();
 	information *aux = info->aux.get();
@@ -6023,9 +6075,18 @@ void get_auxiliary(information *info, char *option_file, char *global_file)
 	Get_Input_2(0, global_file, aux);
 	Get_Input_2(1, auxiliary_file.c_str(), aux);
 	Allocation(2, aux);
+	if (is_SSIGA(aux))
+		Make_INC_for_local_geometric(aux);	// SS-IGA: 補助パッチの形状表現 (Geo_*) を作る
 	Make_INC(aux);
+}
+
+
+void get_auxiliary(information *info, char *option_file, char *global_file)
+{
+	read_auxiliary_mesh(info, option_file, global_file);
+	information *aux = info->aux.get();
+
 	Allocation(3, aux);
-	searchOverlappingEle(aux);
 	Allocation(4, aux);
 
 	aux->D = info->D;
@@ -6041,7 +6102,7 @@ void get_auxiliary(information *info, char *option_file, char *global_file)
 	get_blending_data(aux);
 
 	// set gauss points
-	Make_Gauss_points(false, aux);
+	prepare_overlay_quadrature(aux);
 
 	// reset gauss points in info
 	if (aux->c.MODE_EX == 0)
@@ -6226,17 +6287,17 @@ double blendingFunction(const int e, const int p, double *para, information *tar
 	double out_knot[MAX_DIMENSION] = {0.0};
 	if (isGlobalPatch)
 	{
-		// calc global coord
-		double coord[MAX_DIMENSION] = {0.0};
-		vector<double> R(MAX_NO_CP_ON_ELEMENT);
-		shape_and_dshape(R.data(), para, e, target);
-		for (int i = 0; i < target->No_Control_point_ON_ELEMENT[target_p]; i++)
-			for (int j = 0; j < target->DIMENSION; j++)
-				coord[j] += R[i] * target->Node_Coordinate[target->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + i] * (target->DIMENSION + 1) + j];
-
 		// search loc patch and calc loc knot
 		if (!is_SSIGA(target))
 		{
+			// calc global coord
+			double coord[MAX_DIMENSION] = {0.0};
+			vector<double> R(MAX_NO_CP_ON_ELEMENT);
+			shape_and_dshape(R.data(), para, e, target);
+			for (int i = 0; i < target->No_Control_point_ON_ELEMENT[target_p]; i++)
+				for (int j = 0; j < target->DIMENSION; j++)
+					coord[j] += R[i] * target->Node_Coordinate[target->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + i] * (target->DIMENSION + 1) + j];
+
 			bool isFoundInside = false;
 			for (int i = target->Total_Patch_to_mesh[1]; i < target->Total_Patch_to_mesh[Total_mesh]; i++)
 			{
@@ -6263,8 +6324,32 @@ double blendingFunction(const int e, const int p, double *para, information *tar
 		}
 		else
 		{
-			// 未実装
-			exit(0);
+			// SS-IGA: 補助領域はグローバルパッチ Global_local_patch のパラメータ空間上で定義されている
+			if (p != target->Global_local_patch)
+				return 1.0;
+
+			double xi_patch[MAX_DIMENSION] = {0.0};
+			trans_ele_patch_coord(xi_patch, para, p, e, target);
+
+			bool isFoundInside = false;
+			for (int i = target->Total_Patch_to_mesh[1]; i < target->Total_Patch_to_mesh[Total_mesh]; i++)
+			{
+				int itr_n = calc_local_patch_parameter_coord(xi_patch, i, out_knot, target);
+				if (itr_n != ERROR)
+				{
+					isFoundInside = true;
+
+					// substitute target_p
+					target_p = i;
+					break;
+				}
+			}
+			if (!isFoundInside)
+				return 1.0;
+
+			// 補助パッチ: 内側は 0
+			if (isGlobalAndLocalPatch)
+				return 0.0;
 		}
 	}
 
@@ -6485,6 +6570,7 @@ double blendingFunction(const int e, const int p, double *para, information *tar
 		double para_patch_start = target->Position_Knots[knot_index_offset];
 		double para_patch_end = target->Position_Knots[knot_index_offset + target->No_Control_point[target_p * target->DIMENSION + bf.dir] + target->Order[target_p * target->DIMENSION + bf.dir]];
 		double blending_range = bf.area_ratio * (para_patch_end - para_patch_start);
+		if (blending_range <= 0.0) continue; // zero-width blending face
 		double blending_range_start = (bf.face == 0) ? para_patch_start : para_patch_end - blending_range;
 		double blending_range_end = (bf.face == 0) ? para_patch_start + blending_range : para_patch_end;
 		double blending_range_array[2] = {blending_range_start, blending_range_end};
@@ -7188,22 +7274,37 @@ bool fictitiousAreaCheck(int e, int p, double *para, information *info)
 	
 	// check overlap
 	bool isOverlap = false;
-	double coord[MAX_DIMENSION] = {0.0};
 	double temp_para[MAX_DIMENSION] = {0.0};
-	vector<double> R(MAX_NO_CP_ON_ELEMENT);
-	shape_and_dshape(R.data(), para, e, info);
-	for (int i = 0; i < info->No_Control_point_ON_ELEMENT[p]; i++)
-		for (int j = 0; j < info->DIMENSION; j++)
-			coord[j] += R[i] * info->Node_Coordinate[info->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + i] * (info->DIMENSION + 1) + j];
-	int itr_n = 0;
-	for (int i = info->Total_Patch_to_mesh[1]; i < info->Total_Patch_to_mesh[Total_mesh]; i++)
+	if (is_SSIGA(info))
 	{
-		itr_n = calc_patch_parameter_coord(coord, i, temp_para, info);
-		if (itr_n != ERROR)
+		// SS-IGA: ローカルは Global_local_patch のパラメータ空間上にあるので、パラメータ座標で判定する
+		//         (ローカルの Node_Coordinate は持たない)
+		if (p == info->Global_local_patch)
 		{
-			isOverlap = true;
-			break;
+			double xi_patch[MAX_DIMENSION] = {0.0};
+			trans_ele_patch_coord(xi_patch, para, p, e, info);
+			for (int i = info->Total_Patch_to_mesh[1]; i < info->Total_Patch_to_mesh[Total_mesh]; i++)
+				if (calc_local_patch_parameter_coord(xi_patch, i, temp_para, info) != ERROR)
+				{
+					isOverlap = true;
+					break;
+				}
 		}
+	}
+	else
+	{
+		double coord[MAX_DIMENSION] = {0.0};
+		vector<double> R(MAX_NO_CP_ON_ELEMENT);
+		shape_and_dshape(R.data(), para, e, info);
+		for (int i = 0; i < info->No_Control_point_ON_ELEMENT[p]; i++)
+			for (int j = 0; j < info->DIMENSION; j++)
+				coord[j] += R[i] * info->Node_Coordinate[info->Controlpoint_of_Element[e * MAX_NO_CP_ON_ELEMENT + i] * (info->DIMENSION + 1) + j];
+		for (int i = info->Total_Patch_to_mesh[1]; i < info->Total_Patch_to_mesh[Total_mesh]; i++)
+			if (calc_patch_parameter_coord(coord, i, temp_para, info) != ERROR)
+			{
+				isOverlap = true;
+				break;
+			}
 	}
 	if (isOverlap)
 		return false;
@@ -9359,6 +9460,9 @@ vector<int> e_index;
 
 bool get_info_J(vector<J_point_info> &jp_list, vector<J_info> &J_list, information *info, vector<double> &circle_r)
 {
+	circle_r[0] = 2.0;
+	circle_r[1] = 2.0;
+	
 	#if 0 // 縮退
 	circle_r[0] = 10.0;
 	circle_r[1] = 10.0;
@@ -9490,7 +9594,7 @@ bool get_info_J(vector<J_point_info> &jp_list, vector<J_info> &J_list, informati
 	J_list[2].quadrant = 1; // patch 2 -> first quadrant
 	J_list[3].quadrant = 2; // patch 3 -> second quadrant
 
-	#elif 1 // APCOM SIGA
+	#elif 0 // APCOM SIGA
 
 	#define SQUARE_PATCH
 	#define OMAR
@@ -9673,7 +9777,24 @@ bool get_info_J(vector<J_point_info> &jp_list, vector<J_info> &J_list, informati
 	J_list.emplace_back(temp_p + 2 /*patch*/, 1 /*crack_dir*/, 0 /*r_dir*/, 0 /*normal_info_num(jp_list_num)*/, 1 /*sub_n*/);
 	J_list.emplace_back(temp_p + 3 /*patch*/, 1 /*crack_dir*/, 0 /*r_dir*/, 0 /*normal_info_num(jp_list_num)*/, 1 /*sub_n*/);
 
+	#elif 1  // half of Surface Center Crack at the hole in a Plate ( one - eighth )
+
+	int temp_p = info->Total_Patch_to_mesh[1];
+
+	jp_list.emplace_back(info, temp_p + 0, 1, 0, 1, 2);
+	jp_list.emplace_back(info, temp_p + 4, 1, 0, 1, 2);
+
+	J_list.emplace_back(temp_p + 0, 1, 0, 0, 3/*sub_n*/);
+	J_list.emplace_back(temp_p + 1, 1, 0, 0, 3/*sub_n*/);
+	J_list.emplace_back(temp_p + 2, 1, 0, 0, 3/*sub_n*/);
+	J_list.emplace_back(temp_p + 3, 1, 0, 0, 3/*sub_n*/);
+	J_list.emplace_back(temp_p + 4, 1, 0, 1, 3/*sub_n*/);
+	J_list.emplace_back(temp_p + 5, 1, 0, 1, 3/*sub_n*/);
+	J_list.emplace_back(temp_p + 6, 1, 0, 1, 3/*sub_n*/);
+	J_list.emplace_back(temp_p + 7, 1, 0, 1, 3/*sub_n*/);
+
 	#endif
+
 
 	// ---------------------------------------------------------------------
 	// xi (r_dir) direction integral domains
@@ -9716,7 +9837,7 @@ void calc_J(information *info)
 {
 	cout << "start calc_J" << endl;
 
-	#if 0
+	#if 1
 	cout << "skip calc_J" << endl;
 	return;
 	#endif
@@ -10076,7 +10197,7 @@ void calc_J(information *info)
 		// output K
 		for (size_t j = 0; j < jp_list[i].J_val.size(); j++)
 		{
-			double J = jp_list[i].J_val[j];
+			// double J = jp_list[i].J_val[j];
 
 			#if defined(OMAR)
 				#if !defined(INTERACTION_INTEGRAL_METHOD)
@@ -10098,47 +10219,6 @@ void calc_J(information *info)
 					printf("i j θ J K_I(IIM) K_II(IIM) K_III(IIM)\n");
 				printf("%zu %zu %.15e %.15e %.15e %.15e %.15e\n", i, j, atan2(jp_list[i].coord[j][1] / circle_r[1], jp_list[i].coord[j][0] / circle_r[0]) * 180.0 / M_PI, J, K1, K2, K3);
 				#endif
-			#elif defined(HAMANO)
-				#if defined(INTERACTION_INTEGRAL_METHOD)
-
-				double E_prime = E / (1.0 - nu * nu);
-				double factor_1 = E_prime * 0.5; // plane strain
-				double factor_2 = E / (2.0 * (1.0 + nu)); // mu
-				double K1 = factor_1 * jp_list[i].IIM_K_val[j][0];
-				double K2 = factor_1 * jp_list[i].IIM_K_val[j][1];
-				double K3 = factor_2 * jp_list[i].IIM_K_val[j][2];
-
-				if (i == 0 && j == 0)
-					printf("i j θ J K_I(IIM) K_II(IIM) K_III(IIM)\n");
-				printf("%zu %zu %.15e %.15e %.15e %.15e %.15e\n", i, j, atan2(jp_list[i].coord[j][1] / circle_r[1], jp_list[i].coord[j][0] / circle_r[0]) * 180.0 / M_PI, J, K1, K2, K3);
-				#else
-				double E_prime = E / (1.0 - nu * nu);
-				J *= 2.0; // symmetric
-				double K1 = sqrt(E_prime * J);
-				if (i == 0 && j == 0)
-					printf("i j θ K1 J\n");
-				printf("%zu %zu %.15e %.15e %.15e\n", i, j, atan2(jp_list[i].coord[j][1] / circle_r[1], jp_list[i].coord[j][0] / circle_r[0]) * 180.0 / M_PI, K1, J);
-				#endif
-			#elif defined(YONTENMAGE)
-				J *= 2.0; // symmetric
-				static bool isInitialized = false;
-				static double total_arc_length = 0.0;
-				if (!isInitialized)
-				{
-					for (size_t k = 0; k < jp_list.size(); k++)
-						for (size_t l = 0; l < jp_list[k].delta_arc_length.size(); l++)
-							total_arc_length += jp_list[k].delta_arc_length[l];
-					isInitialized = true;
-				}
-				static double sum_arc_length = 0.0;
-				if (i == 0 && j == 0)
-					sum_arc_length = 0.0;
-				double current_l = jp_list[i].delta_arc_length_at_half_para[j] + sum_arc_length;
-				double normalized_current_l = current_l / total_arc_length;
-				if (i == 0 && j == 0)
-					printf("i j arc_length normalized_arc_length J\n");
-				printf("%zu %zu %.15e %.15e %.15e\n", i, j, current_l, normalized_current_l, J);
-				sum_arc_length += jp_list[i].delta_arc_length[j];
 			#endif
 		}
 	}
@@ -10164,7 +10244,7 @@ void calc_J(information *info)
 	// output for each xi-direction integral domain (only when several domains are calculated)
 	// along the crack front: vertex -> center -> vertex -> center ... (a vertex shared with the next jp_list is output once)
 	// J is multiplied by 2 (symmetric) as in the outputs above
-	if (J_list[0].r_domain_n.size() > 1)
+	if (info->c.XI_MAX_ONLY == 1 || J_list[0].r_domain_n.size() > 1)
 	{
 		const double E_prime_d = E / (1.0 - nu * nu);
 		auto output_row = [&](const char *type, long id1, long id2, const double *xy, double J_half, int r_ele_n)
@@ -10401,9 +10481,7 @@ void Make_a_tilde_prime_dispatch(int e, bool islocal, double *para, double *a, i
 		Make_a_tilde_prime_for_SSIGA(e, para, a, info, crack_dir, delta);
 }
 
-// 亀裂前縁の接線ベクトル(∂x/∂ξ_crack_dir, 未正規化)
-//   グローバル要素: 従来どおり Make_a の crack_dir 行
-//   ローカル要素  : Make_a_tilde_prime_for_SSIGA (delta=1) の crack_dir 列
+
 void calc_front_tangent(int e, bool islocal, vector<double> &para, vector<double> &tangent, int crack_dir, information *info)
 {
 	const int dim = info->DIMENSION;

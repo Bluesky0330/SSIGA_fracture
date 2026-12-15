@@ -1243,12 +1243,18 @@ int calc_local_patch_parameter_coord(double *global_para_coord, int patch_num, d
 	// init
 	int geo_patch_num = patch_num - info->Total_Patch_on_mesh[0];
 	for (int i = 0; i < info->DIMENSION; i++)
-		out_para_coord[i] = 0.5 * (info->Geo_Position_Knots[info->Geo_Total_Knot_to_patch_dim[geo_patch_num * info->DIMENSION + i] + info->Geo_No_Control_point[geo_patch_num * info->DIMENSION + i] + info->Geo_Order[geo_patch_num * info->DIMENSION + i]] - info->Geo_Position_Knots[info->Geo_Total_Knot_to_patch_dim[geo_patch_num * info->DIMENSION + i]]);
+	{
+		const int d = geo_patch_num * info->DIMENSION + i;
+		const int start = info->Geo_Total_Knot_to_patch_dim[d];
+		const int end = start + info->Geo_No_Control_point[d] + info->Geo_Order[d];
+		out_para_coord[i] = 0.5 * (info->Geo_Position_Knots[start] + info->Geo_Position_Knots[end]);
+	}
 
 	for (int itr = 0; itr < max_itr; itr++)
 	{
 		// search element
 		int geo_e = geo_ele_check(geo_patch_num, out_para_coord, info);
+		if (geo_e == ERROR) return ERROR;
 		geo_tilde_coord(local_coord.data(), out_para_coord, geo_patch_num, geo_e, info);
 
 		#if 0
